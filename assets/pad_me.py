@@ -11,6 +11,7 @@ class Parameters:
     sprite_height: int = 16
     sprite_width: int = 16
     fill_color: str = "#00000000"
+    erase_color: str = "None"
 
     @property
     def sprite_height_padded(self):
@@ -35,7 +36,18 @@ def pad(parms: Parameters):
     where ` - padding (1 px size),
     A, B, C, D, E, F sprites  (3x2 px sprites in 3x2 grid)
     """
-    img = Image.open(parms.filename)
+    img = Image.open(parms.filename).convert("RGBA")
+
+    # TODO: we assume sprite sheet is small enough to not jump to numpy
+    fill_color = ImageColor.getcolor(parms.fill_color, "RGBA")
+    if parms.erase_color != "None":
+        replace_from = ImageColor.getcolor(parms.erase_color, "RGBA")
+        data = img.load()
+        assert data
+        for y in range(img.height):
+            for x in range(img.width):
+                if data[x, y] == replace_from:
+                    data[x, y] = fill_color
 
     assert img.width % parms.sprite_width == 0, "proper horizontal size expected"
     assert img.height % parms.sprite_height == 0, "proper vertical size expected"
@@ -46,9 +58,7 @@ def pad(parms: Parameters):
     new_width = n_sprites_per_row * parms.sprite_width_padded - parms.pad
     new_height = n_rows * parms.sprite_height_padded - parms.pad
 
-    new_img = Image.new(
-        "RGBA", (new_width, new_height), ImageColor.getcolor(parms.fill_color, "RGBA")
-    )
+    new_img = Image.new("RGBA", (new_width, new_height), fill_color)
 
     for row in range(n_rows):
         y_from = parms.sprite_height * row
@@ -91,6 +101,12 @@ def parse_arguments() -> Parameters:
         default=Parameters.fill_color,
         help="create output image with given color, pad will use it",
     )
+    parser.add_argument(
+        "--erase-color",
+        type=str,
+        default=Parameters.erase_color,
+        help="if input background instead of transparent uses some color, we can erase it to pad color, eg #000",
+    )
 
     parser.add_argument(
         "filename",
@@ -107,6 +123,7 @@ def parse_arguments() -> Parameters:
         sprite_width=int(sprite_size[0]),
         sprite_height=int(sprite_size[1]),
         fill_color=args.fill_color,
+        erase_color=args.erase_color,
     )
 
 
