@@ -31,7 +31,7 @@ fn setup_player(
     mut texture_atlas_layouts: ResMut<Assets<TextureAtlasLayout>>,
 ) {
     let zoom_scale = 1.0 / TILE_SIZE_PIXELS;
-    let texture = asset_server.load("SpriteSheet_padded.png");
+    let texture = asset_server.load("padded/SpriteSheet_padded.png");
     let layout =
         TextureAtlasLayout::from_grid(UVec2::splat(32), 3, 1, Some(UVec2::new(2, 0)), None);
     let texture_atlas_layout = texture_atlas_layouts.add(layout);

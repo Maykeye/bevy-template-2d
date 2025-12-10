@@ -1,4 +1,6 @@
+import sys
 import os
+from typing import Optional
 from PIL import Image, ImageColor
 from dataclasses import dataclass
 import argparse
@@ -7,11 +9,12 @@ import argparse
 @dataclass
 class Parameters:
     filename: str
-    pad: int = 2
-    sprite_height: int = 16
     sprite_width: int = 16
+    sprite_height: int = 16
+    erase_color: Optional[str] = None
+    pad: int = 2
     fill_color: str = "#00000000"
-    erase_color: str = "None"
+    opt_output: Optional[str] = None
 
     @property
     def sprite_height_padded(self):
@@ -20,6 +23,13 @@ class Parameters:
     @property
     def sprite_width_padded(self):
         return self.sprite_width + self.pad
+
+    @property
+    def output(self):
+        if self.opt_output:
+            return self.opt_output
+        base, ext = os.path.splitext(self.filename)
+        return f"{base}_padded{ext}"
 
 
 def pad(parms: Parameters):
@@ -40,7 +50,7 @@ def pad(parms: Parameters):
 
     # TODO: we assume sprite sheet is small enough to not jump to numpy
     fill_color = ImageColor.getcolor(parms.fill_color, "RGBA")
-    if parms.erase_color != "None":
+    if str(parms.erase_color) != "None":
         replace_from = ImageColor.getcolor(parms.erase_color, "RGBA")
         data = img.getdata()
         new_data = [fill_color if item == replace_from else item for item in data]
@@ -60,6 +70,10 @@ def pad(parms: Parameters):
     for row in range(n_rows):
         y_from = parms.sprite_height * row
         y_to = y_from + parms.sprite_height
+
+        if row == 1:
+            print(f"{y_from=}..{y_to=}")
+
         for col in range(n_sprites_per_row):
             x_from = parms.sprite_width * col
             x_to = x_from + parms.sprite_width
@@ -68,15 +82,30 @@ def pad(parms: Parameters):
             dst_y = row * parms.sprite_height_padded
             new_img.paste(sprite, (dst_x, dst_y))
 
-    base, ext = os.path.splitext(parms.filename)
-    output_path = f"{base}_padded{ext}"
-    new_img.save(output_path)
-    print(f"Saved to: {output_path} ({img.size} -> {new_img.size})")
+    if parms.opt_output:
+        output = parms.opt_output
+    else:
+        base, ext = os.path.splitext(parms.filename)
+        output = f"{base}_padded{ext}"
+
+    new_img.save(output)
+    print(f"Saved to: {output} ({img.size} -> {new_img.size})")
 
 
 def parse_arguments() -> Parameters:
     parser = argparse.ArgumentParser(
         formatter_class=argparse.ArgumentDefaultsHelpFormatter
+    )
+    parser.add_argument(
+        "filename",
+        help="filename to read from; output will be saved into filename_padded.extensino (eg font.png -> font_padded.png)",
+    )
+
+    parser.add_argument(
+        "-O",
+        "--output",
+        type=str,
+        help="output filename. If not set will use input filename with _padded suffix",
     )
 
     parser.add_argument(
@@ -105,11 +134,6 @@ def parse_arguments() -> Parameters:
         help="if input background instead of transparent uses some color, we can erase it to pad color, eg #000",
     )
 
-    parser.add_argument(
-        "filename",
-        help="filename to read from; output will be saved into filename_padded.extensino (eg font.png -> font_padded.png)",
-    )
-
     args = parser.parse_args()
 
     sprite_size = args.sprite_size.split("x")
@@ -121,8 +145,23 @@ def parse_arguments() -> Parameters:
         sprite_height=int(sprite_size[1]),
         fill_color=args.fill_color,
         erase_color=args.erase_color,
+        opt_output=args.output,
     )
 
 
+def run_defaults():
+    def do(filename, w, h, erase_color: str = "None"):
+        parms = Parameters(
+            filename, w, h, erase_color, opt_output=f"../padded/{filename}"
+        )
+        return pad(parms)
+
+    do("./moderndos-16x32.png", 16, 32, "black")
+    do("./SpriteSheet.png", 32, 32)
+
+
 if __name__ == "__main__":
-    pad(parse_arguments())
+    if len(sys.argv) == 2 and sys.argv[1] == "--export":
+        run_defaults()
+    else:
+        pad(parse_arguments())
