@@ -42,12 +42,9 @@ def pad(parms: Parameters):
     fill_color = ImageColor.getcolor(parms.fill_color, "RGBA")
     if parms.erase_color != "None":
         replace_from = ImageColor.getcolor(parms.erase_color, "RGBA")
-        data = img.load()
-        assert data
-        for y in range(img.height):
-            for x in range(img.width):
-                if data[x, y] == replace_from:
-                    data[x, y] = fill_color
+        data = img.getdata()
+        new_data = [fill_color if item == replace_from else item for item in data]
+        img.putdata(new_data)  # type: ignore
 
     assert img.width % parms.sprite_width == 0, "proper horizontal size expected"
     assert img.height % parms.sprite_height == 0, "proper vertical size expected"
