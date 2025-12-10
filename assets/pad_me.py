@@ -1,35 +1,114 @@
-import sys
 import os
-from PIL import Image
+from PIL import Image, ImageColor
+from dataclasses import dataclass
+import argparse
 
 
-def pad_hor_strip(path, padding=2):
-    img = Image.open(path)
+@dataclass
+class Parameters:
+    filename: str
+    pad: int = 2
+    sprite_height: int = 16
+    sprite_width: int = 16
+    fill_color: str = "#00000000"
 
-    sprite_size = img.height
-    assert img.width % sprite_size == 0, "proper horizontal strip expected"
+    @property
+    def sprite_height_padded(self):
+        return self.sprite_height + self.pad
 
-    num_sprites = img.width // sprite_size
-    new_width = (num_sprites * (sprite_size + padding)) - padding
-    new_height = sprite_size
+    @property
+    def sprite_width_padded(self):
+        return self.sprite_width + self.pad
 
-    new_img = Image.new("RGBA", (new_width, new_height), (0, 0, 0, 0))
 
-    for i in range(num_sprites):
-        crop = (i * sprite_size, 0, (i + 1) * sprite_size, sprite_size)
-        sprite = img.crop(crop)
-        x = i * (sprite_size + padding)
-        new_img.paste(sprite, (x, 0))
+def pad(parms: Parameters):
+    """
+    Pad image by appending gaps after the original sprites in the sprite sheet, e.g.
 
-    base, ext = os.path.splitext(path)
+    AAABBBCCC       AAA`BBB`CCC
+    AAABBBCCC  -->  AAA`BBB`CCC
+    DDDEEEFFF       ```````````
+    DDDEEEFFF       DDD`EEE`FFF
+                    DDD`EEE`FFF
+
+
+    where ` - padding (1 px size),
+    A, B, C, D, E, F sprites  (3x2 px sprites in 3x2 grid)
+    """
+    img = Image.open(parms.filename)
+
+    assert img.width % parms.sprite_width == 0, "proper horizontal size expected"
+    assert img.height % parms.sprite_height == 0, "proper vertical size expected"
+
+    n_rows = img.height // parms.sprite_height
+    n_sprites_per_row = img.width // parms.sprite_width
+
+    new_width = n_sprites_per_row * parms.sprite_width_padded - parms.pad
+    new_height = n_rows * parms.sprite_height_padded - parms.pad
+
+    new_img = Image.new(
+        "RGBA", (new_width, new_height), ImageColor.getcolor(parms.fill_color, "RGBA")
+    )
+
+    for row in range(n_rows):
+        y_from = parms.sprite_height * row
+        y_to = y_from + parms.sprite_height
+        for col in range(n_sprites_per_row):
+            x_from = parms.sprite_width * col
+            x_to = x_from + parms.sprite_width
+            sprite = img.crop((x_from, y_from, x_to, y_to))
+            dst_x = col * parms.sprite_width_padded
+            dst_y = row * parms.sprite_height_padded
+            new_img.paste(sprite, (dst_x, dst_y))
+
+    base, ext = os.path.splitext(parms.filename)
     output_path = f"{base}_padded{ext}"
     new_img.save(output_path)
     print(f"Saved to: {output_path} ({img.size} -> {new_img.size})")
 
 
+def parse_arguments() -> Parameters:
+    parser = argparse.ArgumentParser(
+        formatter_class=argparse.ArgumentDefaultsHelpFormatter
+    )
+
+    parser.add_argument(
+        "--pad",
+        type=int,
+        default=Parameters.pad,
+        help="padding between output sprites (first sprite is at (0,0); neighbours are x at (width+pad, 0) and (0, (height+pad))",
+    )
+    parser.add_argument(
+        "--sprite-size",
+        type=str,
+        default=f"{Parameters.sprite_width}x{Parameters.sprite_height}",
+        help="sprite size in form of <width>x<height>, eg 8x16",
+    )
+
+    parser.add_argument(
+        "--fill-color",
+        type=str,
+        default=Parameters.fill_color,
+        help="create output image with given color, pad will use it",
+    )
+
+    parser.add_argument(
+        "filename",
+        help="filename to read from; output will be saved into filename_padded.extensino (eg font.png -> font_padded.png)",
+    )
+
+    args = parser.parse_args()
+
+    sprite_size = args.sprite_size.split("x")
+
+    return Parameters(
+        filename=args.filename,
+        pad=args.pad,
+        sprite_width=int(sprite_size[0]),
+        sprite_height=int(sprite_size[1]),
+        fill_color=args.fill_color,
+    )
+
+
 if __name__ == "__main__":
-    if len(sys.argv) not in (2, 3):
-        print(f"Usage: python {sys.argv[0]} <image_file> -- pad img horizontally")
-    else:
-        padding = 2 if len(sys.argv) == 2 else int(sys.argv[2])
-        pad_hor_strip(sys.argv[1], padding)
+    pad(parse_arguments())
