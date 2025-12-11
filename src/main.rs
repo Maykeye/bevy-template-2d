@@ -21,18 +21,24 @@ fn main() {
                 })
                 .set(ImagePlugin::default_nearest()), // Pixel-art friendly
         )
-        .add_systems(PreStartup, (load_font,))
+        .add_systems(PreStartup, (load_font, load_player))
         .add_systems(
             Startup,
             (setup_grid, setup_camera, setup_player, setup_text),
         )
         .init_resource::<FontResource>()
+        .init_resource::<PlayerSpriteSheetResource>()
         .add_plugins(InspectorPlugin)
         .run();
 }
 
 #[derive(Resource, Default, Clone)]
 struct FontResource {
+    image: Handle<Image>,
+    layout: Handle<TextureAtlasLayout>,
+}
+#[derive(Resource, Default, Clone)]
+struct PlayerSpriteSheetResource {
     image: Handle<Image>,
     layout: Handle<TextureAtlasLayout>,
 }
@@ -50,6 +56,8 @@ fn load_font(
     commands.insert_resource(FontResource { image, layout });
 }
 
+/// Spawn character line
+/// We assume that each character should take 1x1 tiles, normally tile can fit inside 2 characters
 fn spawn_line(commands: &mut Commands, font: &FontResource, line: &str) -> Entity {
     let letters = line
         .as_bytes()
@@ -86,27 +94,28 @@ fn setup_text(mut commands: Commands, font: Res<FontResource>) {
         .insert(Transform::from_xyz(0.0, 2.0, 0.0));
 }
 
-fn setup_player(
+fn load_player(
     mut commands: Commands,
     asset_server: Res<AssetServer>,
     mut texture_atlas_layouts: ResMut<Assets<TextureAtlasLayout>>,
 ) {
-    let zoom_scale = 1.0 / TILE_SIZE_PIXELS;
-    let texture = asset_server.load("padded/SpriteSheet.png");
+    let image = asset_server.load("padded/SpriteSheet.png");
     let layout =
         TextureAtlasLayout::from_grid(UVec2::splat(32), 3, 1, Some(UVec2::new(2, 0)), None);
-    let texture_atlas_layout = texture_atlas_layouts.add(layout);
-
+    let layout = texture_atlas_layouts.add(layout);
+    commands.insert_resource(PlayerSpriteSheetResource { image, layout });
+}
+fn setup_player(mut commands: Commands, player_sheet: Res<PlayerSpriteSheetResource>) {
     commands.spawn((
         Name::new("Player"),
         Sprite::from_atlas_image(
-            texture,
+            player_sheet.image.clone(),
             TextureAtlas {
-                layout: texture_atlas_layout,
+                layout: player_sheet.layout.clone(),
                 index: 0,
             },
         ),
-        Transform::from_xyz(0.0, 0.0, 0.1).with_scale(Vec3::new(zoom_scale, zoom_scale, 1.0)),
+        Transform::from_xyz(0.0, 0.0, 0.1).with_scale(TILE_ZOOM),
     ));
 }
 
