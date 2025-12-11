@@ -1,6 +1,6 @@
 use bevy::input::ButtonInput;
-use bevy::prelude::*;
 use bevy::render::camera::ScalingMode;
+use bevy::{prelude::*, sprite};
 mod inspector_plugin;
 use inspector_plugin::InspectorPlugin;
 
@@ -144,7 +144,12 @@ impl PlayerPlugin {
 
         let angle = (-direction).xy().to_angle();
 
-        let ent = spawn_bytes_line(&mut cmds, &font, b"~", 1.0);
+        fn edit_bullet(sprite: &mut Sprite, tr: &mut Transform) {
+            sprite.color = Color::srgba(1.0, 0.0, 0.0, 0.5);
+            tr.translation.y = -0.33;
+        }
+
+        let ent = spawn_bytes_line(&mut cmds, &font, b"~", 1.0, Some(edit_bullet));
         cmds.entity(ent).insert(
             Transform::from_translation(spawn_pos).with_rotation(Quat::from_rotation_z(angle)),
         );
@@ -257,6 +262,7 @@ fn load_font(
 /// `font`: Resource for the font, expected the system have used Res<FontResource>
 /// `line`: List of bytes to render on a single line(y=0)
 /// `width`: Width of each character in world tiles
+/// `sprite_fn`: edit function that receives default-initialized arguments
 ///
 /// `width`=1.0 will place one character to per one tile,
 /// `width`=0.5 for "normal" ratio of the font, as it was 8x16)
@@ -269,18 +275,23 @@ fn spawn_bytes_line(
     font: &FontResource,
     line: &[u8],
     width: f32,
+    sprite_fn: Option<fn(&mut Sprite, &mut Transform)>,
 ) -> Entity {
     let letters = line.iter().enumerate().map(|(i, &ch)| {
-        (
-            Sprite::from_atlas_image(
-                font.image.clone(),
-                TextureAtlas {
-                    layout: font.layout.clone(),
-                    index: ch as usize,
-                },
-            ),
-            Transform::from_xyz(i as f32 * width, 0.0, 0.0).with_scale(TILE_ZOOM),
-        )
+        let mut sprite = Sprite::from_atlas_image(
+            font.image.clone(),
+            TextureAtlas {
+                layout: font.layout.clone(),
+                index: ch as usize,
+            },
+        );
+        let mut tr = Transform::from_xyz(i as f32 * width, 0.0, 0.0).with_scale(TILE_ZOOM);
+
+        if let Some(f) = sprite_fn {
+            f(&mut sprite, &mut tr)
+        };
+
+        (sprite, tr)
     });
 
     commands
@@ -294,7 +305,7 @@ fn spawn_bytes_line(
 }
 
 fn setup_hello_world(mut commands: Commands, font: Res<FontResource>) {
-    let entity = spawn_bytes_line(&mut commands, &font, b"Hello", 0.5);
+    let entity = spawn_bytes_line(&mut commands, &font, b"Hello", 0.5, None);
     commands
         .entity(entity)
         .insert(Transform::from_xyz(0.0, 2.0, Z_TEXT));
