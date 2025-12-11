@@ -203,26 +203,36 @@ fn load_font(
     commands.insert_resource(FontResource { image, layout });
 }
 
-/// Spawn character line
-/// We assume that each character should take 1x1 tiles, normally tile can fit inside 2 characters
-fn spawn_chars_line(commands: &mut Commands, font: &FontResource, line: &str) -> Entity {
-    let letters = line
-        .as_bytes()
-        .iter()
-        .map(|&x| x as char)
-        .enumerate()
-        .map(|(i, ch)| {
-            (
-                Sprite::from_atlas_image(
-                    font.image.clone(),
-                    TextureAtlas {
-                        layout: font.layout.clone(),
-                        index: ch as usize,
-                    },
-                ),
-                Transform::from_xyz(i as f32, 0.0, 0.0).with_scale(TILE_ZOOM),
-            )
-        });
+/// Spawn bytes line
+/// `commands`: ECS commands
+/// `font`: Resource for the font, expected the system have used Res<FontResource>
+/// `line`: List of bytes to render on a single line(y=0)
+/// `width`: Width of each character in world tiles
+///
+/// `width`=1.0 will place one character to per one tile,
+/// `width`=0.5 for "normal" ratio of the font, as it was 8x16)
+///
+/// Function will create an entity at (0, 0, 0),
+/// First letter is placed at (0,0,0).
+/// Letters are aligned per center.
+fn spawn_bytes_line(
+    commands: &mut Commands,
+    font: &FontResource,
+    line: &[u8],
+    width: f32,
+) -> Entity {
+    let letters = line.iter().enumerate().map(|(i, &ch)| {
+        (
+            Sprite::from_atlas_image(
+                font.image.clone(),
+                TextureAtlas {
+                    layout: font.layout.clone(),
+                    index: ch as usize,
+                },
+            ),
+            Transform::from_xyz(i as f32 * width, 0.0, 0.0).with_scale(TILE_ZOOM),
+        )
+    });
 
     commands
         .spawn((BitmapFontText,))
@@ -235,7 +245,7 @@ fn spawn_chars_line(commands: &mut Commands, font: &FontResource, line: &str) ->
 }
 
 fn setup_hello_world(mut commands: Commands, font: Res<FontResource>) {
-    let entity = spawn_chars_line(&mut commands, &font, "Hello");
+    let entity = spawn_bytes_line(&mut commands, &font, b"Hello", 0.5);
     commands
         .entity(entity)
         .insert(Transform::from_xyz(0.0, 2.0, 0.5));
