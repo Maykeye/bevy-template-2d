@@ -13,15 +13,56 @@ const Z_PLAYER: f32 = 1.0;
 const Z_ENEMY: f32 = 2.0;
 const Z_TEXT: f32 = 10.0;
 
-// Example of plugin
-#[derive(Component)]
-#[require(Transform, GridDirection, Visibility)]
-struct Player;
+// Common components
 #[derive(Component, Default)]
 struct GridDirection(Vec3);
 #[derive(Component)]
 #[require(Transform, GridDirection, Visibility)]
 struct Bullet;
+
+// Example of bullet plugin
+struct BulletPlugin;
+impl Plugin for BulletPlugin {
+    fn build(&self, _app: &mut App) {
+        return;
+    }
+}
+
+impl BulletPlugin {
+    // TODO: translate it as event
+    fn shoot(cmds: &mut Commands, shooter_pos: Vec3, direction: Vec3, font: &FontResource) {
+        // Pick direction to shoot at
+        let direction = if direction == Vec3::ZERO {
+            Vec3::X
+        } else {
+            direction
+        };
+
+        // Spawn at given direction
+        let spawn_pos = shooter_pos + direction + Vec3::Z * shooter_pos.z;
+
+        let angle = (-direction).xy().to_angle();
+
+        let (mut sprite, mut sprite_tr) = font.make_char_template(b'~');
+        sprite.color = Color::srgba(1.0, 0.0, 0.0, 0.8);
+        sprite_tr.translation.y = -0.33;
+
+        let _bullet = cmds
+            .spawn((
+                Bullet,
+                GridDirection(direction),
+                Transform::from_translation(spawn_pos).with_rotation(Quat::from_rotation_z(angle)),
+            ))
+            .with_child((sprite, sprite_tr));
+    }
+}
+
+//
+// Example of player plugin
+//
+#[derive(Component)]
+#[require(Transform, GridDirection, Visibility)]
+struct Player;
 
 #[derive(Resource, Default, Clone)]
 struct PlayerSpriteSheetResource {
@@ -136,29 +177,8 @@ impl PlayerPlugin {
             return;
         };
 
-        // Pick direction to shoot at
-        let direction = if p_direction.0 == Vec3::ZERO {
-            Vec3::X
-        } else {
-            p_direction.0
-        };
-
         // Figure out where to spawn the bullet
-        let spawn_pos = p_transform.translation + direction + Vec3::Z * Z_PLAYER;
-
-        let angle = (-direction).xy().to_angle();
-
-        let (mut sprite, mut sprite_tr) = font.make_char_template(b'~');
-        sprite.color = Color::srgba(1.0, 0.0, 0.0, 0.8);
-        sprite_tr.translation.y = -0.33;
-
-        let _bullet = cmds
-            .spawn((
-                Bullet,
-                GridDirection(direction),
-                Transform::from_translation(spawn_pos).with_rotation(Quat::from_rotation_z(angle)),
-            ))
-            .with_child((sprite, sprite_tr));
+        BulletPlugin::shoot(&mut cmds, p_transform.translation, p_direction.0, &font);
     }
 }
 
@@ -179,7 +199,7 @@ fn main() {
                 })
                 .set(ImagePlugin::default_nearest()), // Pixel-art friendly
         )
-        .add_plugins(PlayerPlugin)
+        .add_plugins((PlayerPlugin, BulletPlugin))
         .add_systems(PreStartup, (load_font,))
         .add_systems(Startup, (setup_grid, setup_camera, setup_hello_world))
         .init_resource::<FontResource>()
