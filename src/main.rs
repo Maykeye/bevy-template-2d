@@ -1,3 +1,4 @@
+use bevy::input::ButtonInput;
 use bevy::prelude::*;
 use bevy::render::camera::ScalingMode;
 mod inspector_plugin;
@@ -29,6 +30,7 @@ fn main() {
             Startup,
             (setup_grid, setup_camera, setup_player, setup_hello_world),
         )
+        .add_systems(Update, move_player)
         .init_resource::<FontResource>()
         .init_resource::<PlayerSpriteSheetResource>()
         .add_plugins(InspectorPlugin)
@@ -155,6 +157,7 @@ struct Player;
 struct PlayerSpriteSheetResource {
     image: Handle<Image>,
     layout: Handle<TextureAtlasLayout>,
+    n_frames: usize,
 }
 
 fn load_player(
@@ -162,11 +165,16 @@ fn load_player(
     asset_server: Res<AssetServer>,
     mut texture_atlas_layouts: ResMut<Assets<TextureAtlasLayout>>,
 ) {
+    const N_FRAMES: u32 = 3;
     let image = asset_server.load("padded/SpriteSheet.png");
     let layout =
-        TextureAtlasLayout::from_grid(UVec2::splat(32), 3, 1, Some(UVec2::new(2, 0)), None);
+        TextureAtlasLayout::from_grid(UVec2::splat(32), N_FRAMES, 1, Some(UVec2::new(2, 0)), None);
     let layout = texture_atlas_layouts.add(layout);
-    commands.insert_resource(PlayerSpriteSheetResource { image, layout });
+    commands.insert_resource(PlayerSpriteSheetResource {
+        image,
+        layout,
+        n_frames: N_FRAMES as usize,
+    });
 }
 
 fn setup_player(mut commands: Commands, player_sheet: Res<PlayerSpriteSheetResource>) {
@@ -182,4 +190,36 @@ fn setup_player(mut commands: Commands, player_sheet: Res<PlayerSpriteSheetResou
         ),
         Transform::from_xyz(0.0, 0.0, 0.1).with_scale(TILE_ZOOM),
     ));
+}
+
+fn input_to_f32(input: &ButtonInput<KeyCode>, neg: KeyCode, pos: KeyCode) -> f32 {
+    let mut value = 0.0;
+    if input.just_pressed(neg) {
+        value -= 1.0;
+    }
+    if input.just_pressed(pos) {
+        value += 1.0;
+    }
+    value
+}
+
+fn move_player(
+    mut query: Query<(&mut Transform, &mut Sprite), With<Player>>,
+    keyboard: Res<ButtonInput<KeyCode>>,
+    player_sprite_sheet: Res<PlayerSpriteSheetResource>,
+) {
+    let direction = Vec3::new(
+        input_to_f32(&keyboard, KeyCode::ArrowLeft, KeyCode::ArrowRight),
+        input_to_f32(&keyboard, KeyCode::ArrowDown, KeyCode::ArrowUp),
+        0.0,
+    );
+
+    if direction != Vec3::ZERO {
+        for (mut transform, mut sprite) in query.iter_mut() {
+            transform.translation += direction;
+            if let Some(texture_atlas) = &mut sprite.texture_atlas {
+                texture_atlas.index = (texture_atlas.index + 1) % player_sprite_sheet.n_frames
+            }
+        }
+    }
 }
