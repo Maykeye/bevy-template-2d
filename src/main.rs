@@ -1,6 +1,6 @@
+use bevy::camera::ScalingMode;
 use bevy::input::ButtonInput;
-use bevy::render::camera::ScalingMode;
-use bevy::{prelude::*, sprite};
+use bevy::prelude::*;
 mod inspector_plugin;
 use inspector_plugin::InspectorPlugin;
 
@@ -191,7 +191,7 @@ fn main() {
             DefaultPlugins
                 .set(WindowPlugin {
                     primary_window: Some(Window {
-                        resolution: (800.0, 600.0).into(),
+                        resolution: (800, 600).into(),
                         title: "Title".into(),
                         ..default()
                     }),
