@@ -9,8 +9,7 @@ const TILE_SCALE: Vec3 = Vec3::new(1.0 / TILE_SIZE_PIXELS, 1.0 / TILE_SIZE_PIXEL
 const WORLD_TILE_SIZE: f32 = 1.0;
 
 const Z_GROUND: f32 = 0.0;
-const Z_PLAYER: f32 = 1.0;
-const Z_ENEMY: f32 = 2.0;
+const Z_CREATURES: f32 = 1.0;
 const Z_TEXT: f32 = 10.0;
 
 // Common components
@@ -123,7 +122,7 @@ impl PlayerPlugin {
                     index: 0,
                 },
             ),
-            Transform::from_xyz(0.0, 0.0, Z_PLAYER).with_scale(TILE_SCALE),
+            Transform::from_xyz(0.0, 0.0, Z_CREATURES).with_scale(TILE_SCALE),
         ));
     }
 
