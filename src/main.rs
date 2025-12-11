@@ -181,6 +181,10 @@ fn generate_color(x: i32, y: i32) -> Color {
 // FONT RENDERING
 //
 
+#[derive(Component)]
+#[require(Transform, Visibility)]
+struct BitmapFontText;
+
 #[derive(Resource, Default, Clone)]
 struct FontResource {
     image: Handle<Image>,
@@ -221,7 +225,7 @@ fn spawn_chars_line(commands: &mut Commands, font: &FontResource, line: &str) ->
         });
 
     commands
-        .spawn(Transform::default())
+        .spawn((BitmapFontText,))
         .with_children(|parent| {
             for letter in letters {
                 parent.spawn(letter);
