@@ -7,6 +7,9 @@ const TILE_SIZE_PIXELS: f32 = 32.0;
 const TILE_ZOOM: Vec3 = Vec3::new(1.0 / TILE_SIZE_PIXELS, 1.0 / TILE_SIZE_PIXELS, 1.0);
 const WORLD_TILE_SIZE: f32 = 1.0;
 
+//
+// INIT
+//
 fn main() {
     App::new()
         .add_plugins(
@@ -24,7 +27,7 @@ fn main() {
         .add_systems(PreStartup, (load_font, load_player))
         .add_systems(
             Startup,
-            (setup_grid, setup_camera, setup_player, setup_text),
+            (setup_grid, setup_camera, setup_player, setup_hello_world),
         )
         .init_resource::<FontResource>()
         .init_resource::<PlayerSpriteSheetResource>()
@@ -32,17 +35,64 @@ fn main() {
         .run();
 }
 
+//
+// CAMERA
+//
+fn setup_camera(mut commands: Commands) {
+    let projection = OrthographicProjection {
+        scaling_mode: ScalingMode::WindowSize,
+        scale: TILE_ZOOM.x,
+        ..OrthographicProjection::default_2d()
+    };
+
+    commands.spawn((Camera2d, Projection::Orthographic(projection)));
+}
+
+//
+// MAP
+//
+fn setup_grid(mut commands: Commands) {
+    let grid_range = 5;
+
+    for x in -grid_range..grid_range {
+        for y in -grid_range..grid_range {
+            commands.spawn((
+                Sprite {
+                    color: generate_color(x, y),
+                    custom_size: Some(Vec2::splat(WORLD_TILE_SIZE)),
+                    ..default()
+                },
+                Transform::from_xyz(x as f32, y as f32, 0.0),
+            ));
+        }
+    }
+}
+
+fn generate_color(x: i32, y: i32) -> Color {
+    if x == 0 && y == 0 {
+        return Color::srgb(1.0, 1.0, 1.0);
+    }
+    let factor = 1.0 - 0.5 * ((x.abs() <= 1 && y.abs() <= 1) as i32) as f32;
+    // voronoise
+    let p = Vec2::new(x as f32, y as f32);
+    let x = p.dot(Vec2::new(127.1, 311.7));
+    let y = p.dot(Vec2::new(269.5, 183.3));
+    let z = p.dot(Vec2::new(419.2, 371.9));
+    let rgb = (Vec3::new(x.sin(), y.sin(), z.sin()) * 43758.5453).fract();
+    let rgb = rgb.abs() * factor;
+
+    Color::srgb(rgb.x, rgb.y, rgb.z)
+}
+
+//
+// FONT RENDERING
+//
+
 #[derive(Resource, Default, Clone)]
 struct FontResource {
     image: Handle<Image>,
     layout: Handle<TextureAtlasLayout>,
 }
-#[derive(Resource, Default, Clone)]
-struct PlayerSpriteSheetResource {
-    image: Handle<Image>,
-    layout: Handle<TextureAtlasLayout>,
-}
-
 fn load_font(
     mut commands: Commands,
     asset_server: Res<AssetServer>,
@@ -58,7 +108,7 @@ fn load_font(
 
 /// Spawn character line
 /// We assume that each character should take 1x1 tiles, normally tile can fit inside 2 characters
-fn spawn_line(commands: &mut Commands, font: &FontResource, line: &str) -> Entity {
+fn spawn_chars_line(commands: &mut Commands, font: &FontResource, line: &str) -> Entity {
     let letters = line
         .as_bytes()
         .iter()
@@ -87,11 +137,24 @@ fn spawn_line(commands: &mut Commands, font: &FontResource, line: &str) -> Entit
         .id()
 }
 
-fn setup_text(mut commands: Commands, font: Res<FontResource>) {
-    let entity = spawn_line(&mut commands, &font, "Hello");
+fn setup_hello_world(mut commands: Commands, font: Res<FontResource>) {
+    let entity = spawn_chars_line(&mut commands, &font, "Hello");
     commands
         .entity(entity)
-        .insert(Transform::from_xyz(0.0, 2.0, 0.0));
+        .insert(Transform::from_xyz(0.0, 2.0, 0.5));
+}
+
+//
+// PLAYER
+//
+
+#[derive(Component)]
+struct Player;
+
+#[derive(Resource, Default, Clone)]
+struct PlayerSpriteSheetResource {
+    image: Handle<Image>,
+    layout: Handle<TextureAtlasLayout>,
 }
 
 fn load_player(
@@ -105,9 +168,11 @@ fn load_player(
     let layout = texture_atlas_layouts.add(layout);
     commands.insert_resource(PlayerSpriteSheetResource { image, layout });
 }
+
 fn setup_player(mut commands: Commands, player_sheet: Res<PlayerSpriteSheetResource>) {
     commands.spawn((
         Name::new("Player"),
+        Player,
         Sprite::from_atlas_image(
             player_sheet.image.clone(),
             TextureAtlas {
@@ -117,51 +182,4 @@ fn setup_player(mut commands: Commands, player_sheet: Res<PlayerSpriteSheetResou
         ),
         Transform::from_xyz(0.0, 0.0, 0.1).with_scale(TILE_ZOOM),
     ));
-}
-
-fn setup_camera(mut commands: Commands) {
-    let zoom_scale = 1.0 / TILE_SIZE_PIXELS;
-    let projection = OrthographicProjection {
-        scaling_mode: ScalingMode::WindowSize,
-        scale: zoom_scale,
-        ..OrthographicProjection::default_2d()
-    };
-
-    commands.spawn((Camera2d, Projection::Orthographic(projection)));
-}
-fn setup_grid(mut commands: Commands) {
-    let grid_range = 5;
-
-    for x in -grid_range..grid_range {
-        for y in -grid_range..grid_range {
-            commands.spawn((
-                Sprite {
-                    color: generate_color(x, y),
-                    custom_size: Some(Vec2::splat(WORLD_TILE_SIZE)),
-                    ..default()
-                },
-                Transform::from_xyz(x as f32, y as f32, 0.0),
-            ));
-        }
-    }
-}
-
-fn generate_color(x: i32, y: i32) -> Color {
-    if x == 0 && y == 0 {
-        return Color::srgb(1.0, 1.0, 1.0);
-    }
-    let factor = if x.abs() <= 1 && y.abs() <= 1 {
-        0.5
-    } else {
-        1.0
-    };
-    // voronoise
-    let p = Vec2::new(x as f32, y as f32);
-    let x = p.dot(Vec2::new(127.1, 311.7));
-    let y = p.dot(Vec2::new(269.5, 183.3));
-    let z = p.dot(Vec2::new(419.2, 371.9));
-    let rgb = (Vec3::new(x.sin(), y.sin(), z.sin()) * 43758.5453).fract();
-    let rgb = rgb.abs() * factor;
-
-    Color::srgb(rgb.x, rgb.y, rgb.z)
 }
