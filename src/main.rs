@@ -4,6 +4,7 @@ mod inspector_plugin;
 use inspector_plugin::InspectorPlugin;
 
 const TILE_SIZE_PIXELS: f32 = 32.0;
+const TILE_ZOOM: Vec3 = Vec3::new(1.0 / TILE_SIZE_PIXELS, 1.0 / TILE_SIZE_PIXELS, 1.0);
 const WORLD_TILE_SIZE: f32 = 1.0;
 
 fn main() {
@@ -13,16 +14,76 @@ fn main() {
                 .set(WindowPlugin {
                     primary_window: Some(Window {
                         resolution: (800.0, 600.0).into(),
-                        title: "Bevy Tiled Camera".into(),
+                        title: "Title".into(),
                         ..default()
                     }),
                     ..default()
                 })
-                .set(ImagePlugin::default_nearest()),
+                .set(ImagePlugin::default_nearest()), // Pixel-art friendly
         )
+        .add_systems(PreStartup, (load_font,))
+        .add_systems(
+            Startup,
+            (setup_grid, setup_camera, setup_player, setup_text),
+        )
+        .init_resource::<FontResource>()
         .add_plugins(InspectorPlugin)
-        .add_systems(Startup, (setup, setup_player))
         .run();
+}
+
+#[derive(Resource, Default, Clone)]
+struct FontResource {
+    image: Handle<Image>,
+    layout: Handle<TextureAtlasLayout>,
+}
+
+fn load_font(
+    mut commands: Commands,
+    asset_server: Res<AssetServer>,
+    mut texture_atlas_layouts: ResMut<Assets<TextureAtlasLayout>>,
+) {
+    let image: Handle<Image> = asset_server.load("padded/moderndos-16x32.png");
+    let layout =
+        TextureAtlasLayout::from_grid(UVec2::new(16, 32), 32, 8, Some(UVec2::splat(2)), None);
+    let layout = texture_atlas_layouts.add(layout);
+
+    commands.insert_resource(FontResource { image, layout });
+}
+
+fn spawn_line(commands: &mut Commands, font: &FontResource, line: &str) -> Entity {
+    let letters = line
+        .as_bytes()
+        .iter()
+        .map(|&x| x as char)
+        .enumerate()
+        .map(|(i, ch)| {
+            (
+                Sprite::from_atlas_image(
+                    font.image.clone(),
+                    TextureAtlas {
+                        layout: font.layout.clone(),
+                        index: ch as usize,
+                    },
+                ),
+                Transform::from_xyz(i as f32, 0.0, 0.0).with_scale(TILE_ZOOM),
+            )
+        });
+
+    commands
+        .spawn(Transform::default())
+        .with_children(|parent| {
+            for letter in letters {
+                parent.spawn(letter);
+            }
+        })
+        .id()
+}
+
+fn setup_text(mut commands: Commands, font: Res<FontResource>) {
+    let entity = spawn_line(&mut commands, &font, "Hello");
+    commands
+        .entity(entity)
+        .insert(Transform::from_xyz(0.0, 2.0, 0.0));
 }
 
 fn setup_player(
@@ -31,12 +92,13 @@ fn setup_player(
     mut texture_atlas_layouts: ResMut<Assets<TextureAtlasLayout>>,
 ) {
     let zoom_scale = 1.0 / TILE_SIZE_PIXELS;
-    let texture = asset_server.load("padded/SpriteSheet_padded.png");
+    let texture = asset_server.load("padded/SpriteSheet.png");
     let layout =
         TextureAtlasLayout::from_grid(UVec2::splat(32), 3, 1, Some(UVec2::new(2, 0)), None);
     let texture_atlas_layout = texture_atlas_layouts.add(layout);
 
     commands.spawn((
+        Name::new("Player"),
         Sprite::from_atlas_image(
             texture,
             TextureAtlas {
@@ -44,13 +106,11 @@ fn setup_player(
                 index: 0,
             },
         ),
-        Transform::from_xyz(0.0, 0.0, 0.0).with_scale(Vec3::new(zoom_scale, zoom_scale, 1.0)),
-        //animation_indices,
-        //AnimationTimer(Timer::from_seconds(0.1, TimerMode::Repeating)),
+        Transform::from_xyz(0.0, 0.0, 0.1).with_scale(Vec3::new(zoom_scale, zoom_scale, 1.0)),
     ));
 }
 
-fn setup(mut commands: Commands) {
+fn setup_camera(mut commands: Commands) {
     let zoom_scale = 1.0 / TILE_SIZE_PIXELS;
     let projection = OrthographicProjection {
         scaling_mode: ScalingMode::WindowSize,
@@ -59,8 +119,9 @@ fn setup(mut commands: Commands) {
     };
 
     commands.spawn((Camera2d, Projection::Orthographic(projection)));
-
-    let grid_range = 50;
+}
+fn setup_grid(mut commands: Commands) {
+    let grid_range = 5;
 
     for x in -grid_range..grid_range {
         for y in -grid_range..grid_range {
