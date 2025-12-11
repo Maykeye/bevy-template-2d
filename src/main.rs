@@ -5,7 +5,7 @@ mod inspector_plugin;
 use inspector_plugin::InspectorPlugin;
 
 const TILE_SIZE_PIXELS: f32 = 32.0;
-const TILE_ZOOM: Vec3 = Vec3::new(1.0 / TILE_SIZE_PIXELS, 1.0 / TILE_SIZE_PIXELS, 1.0);
+const TILE_SCALE: Vec3 = Vec3::new(1.0 / TILE_SIZE_PIXELS, 1.0 / TILE_SIZE_PIXELS, 1.0);
 const WORLD_TILE_SIZE: f32 = 1.0;
 
 const Z_GROUND: f32 = 0.0;
@@ -15,9 +15,13 @@ const Z_TEXT: f32 = 10.0;
 
 // Example of plugin
 #[derive(Component)]
+#[require(Transform, GridDirection, Visibility)]
 struct Player;
 #[derive(Component, Default)]
 struct GridDirection(Vec3);
+#[derive(Component)]
+#[require(Transform, GridDirection, Visibility)]
+struct Bullet;
 
 #[derive(Resource, Default, Clone)]
 struct PlayerSpriteSheetResource {
@@ -78,7 +82,7 @@ impl PlayerPlugin {
                     index: 0,
                 },
             ),
-            Transform::from_xyz(0.0, 0.0, Z_PLAYER).with_scale(TILE_ZOOM),
+            Transform::from_xyz(0.0, 0.0, Z_PLAYER).with_scale(TILE_SCALE),
         ));
     }
 
@@ -140,19 +144,21 @@ impl PlayerPlugin {
         };
 
         // Figure out where to spawn the bullet
-        let spawn_pos = p_transform.translation + direction + Vec3::Z * Z_TEXT;
+        let spawn_pos = p_transform.translation + direction + Vec3::Z * Z_PLAYER;
 
         let angle = (-direction).xy().to_angle();
 
-        fn edit_bullet(sprite: &mut Sprite, tr: &mut Transform) {
-            sprite.color = Color::srgba(1.0, 0.0, 0.0, 0.5);
-            tr.translation.y = -0.33;
-        }
+        let (mut sprite, mut sprite_tr) = font.make_char_template(b'~');
+        sprite.color = Color::srgba(1.0, 0.0, 0.0, 0.8);
+        sprite_tr.translation.y = -0.33;
 
-        let ent = spawn_bytes_line(&mut cmds, &font, b"~", 1.0, Some(edit_bullet));
-        cmds.entity(ent).insert(
-            Transform::from_translation(spawn_pos).with_rotation(Quat::from_rotation_z(angle)),
-        );
+        let _bullet = cmds
+            .spawn((
+                Bullet,
+                GridDirection(direction),
+                Transform::from_translation(spawn_pos).with_rotation(Quat::from_rotation_z(angle)),
+            ))
+            .with_child((sprite, sprite_tr));
     }
 }
 
@@ -188,7 +194,7 @@ fn main() {
 fn setup_camera(mut commands: Commands) {
     let projection = OrthographicProjection {
         scaling_mode: ScalingMode::WindowSize,
-        scale: TILE_ZOOM.x,
+        scale: TILE_SCALE.x,
         ..OrthographicProjection::default_2d()
     };
 
@@ -244,6 +250,22 @@ struct FontResource {
     image: Handle<Image>,
     layout: Handle<TextureAtlasLayout>,
 }
+
+impl FontResource {
+    fn make_char_template(&self, ch: u8) -> (Sprite, Transform) {
+        (
+            Sprite::from_atlas_image(
+                self.image.clone(),
+                TextureAtlas {
+                    layout: self.layout.clone(),
+                    index: ch as usize,
+                },
+            ),
+            Transform::from_scale(TILE_SCALE),
+        )
+    }
+}
+
 fn load_font(
     mut commands: Commands,
     asset_server: Res<AssetServer>,
@@ -262,7 +284,6 @@ fn load_font(
 /// `font`: Resource for the font, expected the system have used Res<FontResource>
 /// `line`: List of bytes to render on a single line(y=0)
 /// `width`: Width of each character in world tiles
-/// `sprite_fn`: edit function that receives default-initialized arguments
 ///
 /// `width`=1.0 will place one character to per one tile,
 /// `width`=0.5 for "normal" ratio of the font, as it was 8x16)
@@ -275,22 +296,10 @@ fn spawn_bytes_line(
     font: &FontResource,
     line: &[u8],
     width: f32,
-    sprite_fn: Option<fn(&mut Sprite, &mut Transform)>,
 ) -> Entity {
     let letters = line.iter().enumerate().map(|(i, &ch)| {
-        let mut sprite = Sprite::from_atlas_image(
-            font.image.clone(),
-            TextureAtlas {
-                layout: font.layout.clone(),
-                index: ch as usize,
-            },
-        );
-        let mut tr = Transform::from_xyz(i as f32 * width, 0.0, 0.0).with_scale(TILE_ZOOM);
-
-        if let Some(f) = sprite_fn {
-            f(&mut sprite, &mut tr)
-        };
-
+        let (sprite, mut tr) = font.make_char_template(ch);
+        tr.translation.x = i as f32 * width;
         (sprite, tr)
     });
 
@@ -305,7 +314,7 @@ fn spawn_bytes_line(
 }
 
 fn setup_hello_world(mut commands: Commands, font: Res<FontResource>) {
-    let entity = spawn_bytes_line(&mut commands, &font, b"Hello", 0.5, None);
+    let entity = spawn_bytes_line(&mut commands, &font, b"Hello", 0.5);
     commands
         .entity(entity)
         .insert(Transform::from_xyz(0.0, 2.0, Z_TEXT));
