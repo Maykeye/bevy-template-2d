@@ -8,9 +8,16 @@ const TILE_SIZE_PIXELS: f32 = 32.0;
 const TILE_ZOOM: Vec3 = Vec3::new(1.0 / TILE_SIZE_PIXELS, 1.0 / TILE_SIZE_PIXELS, 1.0);
 const WORLD_TILE_SIZE: f32 = 1.0;
 
+const Z_GROUND: f32 = 0.0;
+const Z_PLAYER: f32 = 1.0;
+const Z_ENEMY: f32 = 2.0;
+const Z_TEXT: f32 = 10.0;
+
 // Example of plugin
 #[derive(Component)]
 struct Player;
+#[derive(Component, Default)]
+struct GridDirection(Vec3);
 
 #[derive(Resource, Default, Clone)]
 struct PlayerSpriteSheetResource {
@@ -24,7 +31,13 @@ impl Plugin for PlayerPlugin {
     fn build(&self, app: &mut App) {
         app.add_systems(PreStartup, (Self::load_player,))
             .add_systems(Startup, (Self::setup_player,))
-            .add_systems(Update, (Self::move_player,));
+            .add_systems(
+                Update,
+                (
+                    Self::player_move,
+                    Self::player_shoot.after(Self::player_move),
+                ),
+            );
     }
 }
 
@@ -57,6 +70,7 @@ impl PlayerPlugin {
         commands.spawn((
             Name::new("Player"),
             Player,
+            GridDirection::default(),
             Sprite::from_atlas_image(
                 player_sheet.image.clone(),
                 TextureAtlas {
@@ -64,7 +78,7 @@ impl PlayerPlugin {
                     index: 0,
                 },
             ),
-            Transform::from_xyz(0.0, 0.0, 0.1).with_scale(TILE_ZOOM),
+            Transform::from_xyz(0.0, 0.0, Z_PLAYER).with_scale(TILE_ZOOM),
         ));
     }
 
@@ -80,8 +94,8 @@ impl PlayerPlugin {
     }
 
     /// Move player around the map
-    fn move_player(
-        mut query: Query<(&mut Transform, &mut Sprite), With<Player>>,
+    fn player_move(
+        mut query: Query<(&mut Transform, &mut Sprite, &mut GridDirection), With<Player>>,
         keyboard: Res<ButtonInput<KeyCode>>,
         player_sprite_sheet: Res<PlayerSpriteSheetResource>,
     ) {
@@ -92,13 +106,48 @@ impl PlayerPlugin {
         );
 
         if direction != Vec3::ZERO {
-            for (mut transform, mut sprite) in query.iter_mut() {
-                transform.translation += direction;
-                if let Some(texture_atlas) = &mut sprite.texture_atlas {
-                    texture_atlas.index = (texture_atlas.index + 1) % player_sprite_sheet.n_frames
-                }
+            let Ok((mut transform, mut sprite, mut grid_dir)) = query.single_mut() else {
+                return;
+            };
+            transform.translation += direction;
+            if let Some(texture_atlas) = &mut sprite.texture_atlas {
+                texture_atlas.index = (texture_atlas.index + 1) % player_sprite_sheet.n_frames
             }
+
+            grid_dir.0 = direction;
         }
+    }
+
+    fn player_shoot(
+        mut cmds: Commands,
+        q: Query<(&Transform, &GridDirection), With<Player>>,
+        keyboard: Res<ButtonInput<KeyCode>>,
+        font: Res<FontResource>,
+    ) {
+        if !keyboard.just_pressed(KeyCode::Space) {
+            return;
+        }
+
+        let Ok((p_transform, p_direction)) = q.single() else {
+            return;
+        };
+
+        // Pick direction to shoot at
+        let direction = if p_direction.0 == Vec3::ZERO {
+            Vec3::X
+        } else {
+            p_direction.0
+        };
+
+        // Figure out where to spawn the bullet
+        let spawn_pos = p_transform.translation + direction + Vec3::Z * Z_TEXT;
+
+        let angle = (-direction).xy().to_angle();
+
+        let ent = spawn_bytes_line(&mut cmds, &font, b"~", 1.0);
+        cmds.entity(ent).insert(
+            Transform::from_translation(spawn_pos).with_rotation(Quat::from_rotation_z(angle)),
+        );
     }
 }
 
@@ -155,7 +204,7 @@ fn setup_grid(mut commands: Commands) {
                     custom_size: Some(Vec2::splat(WORLD_TILE_SIZE)),
                     ..default()
                 },
-                Transform::from_xyz(x as f32, y as f32, 0.0),
+                Transform::from_xyz(x as f32, y as f32, Z_GROUND),
             ));
         }
     }
@@ -248,5 +297,5 @@ fn setup_hello_world(mut commands: Commands, font: Res<FontResource>) {
     let entity = spawn_bytes_line(&mut commands, &font, b"Hello", 0.5);
     commands
         .entity(entity)
-        .insert(Transform::from_xyz(0.0, 2.0, 0.5));
+        .insert(Transform::from_xyz(0.0, 2.0, Z_TEXT));
 }
