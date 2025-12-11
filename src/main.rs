@@ -8,6 +8,100 @@ const TILE_SIZE_PIXELS: f32 = 32.0;
 const TILE_ZOOM: Vec3 = Vec3::new(1.0 / TILE_SIZE_PIXELS, 1.0 / TILE_SIZE_PIXELS, 1.0);
 const WORLD_TILE_SIZE: f32 = 1.0;
 
+// Example of plugin
+#[derive(Component)]
+struct Player;
+
+#[derive(Resource, Default, Clone)]
+struct PlayerSpriteSheetResource {
+    image: Handle<Image>,
+    layout: Handle<TextureAtlasLayout>,
+    n_frames: usize,
+}
+
+struct PlayerPlugin;
+impl Plugin for PlayerPlugin {
+    fn build(&self, app: &mut App) {
+        app.add_systems(PreStartup, (Self::load_player,))
+            .add_systems(Startup, (Self::setup_player,))
+            .add_systems(Update, (Self::move_player,));
+    }
+}
+
+impl PlayerPlugin {
+    /// Load sprite sheet for player character
+    fn load_player(
+        mut commands: Commands,
+        asset_server: Res<AssetServer>,
+        mut texture_atlas_layouts: ResMut<Assets<TextureAtlasLayout>>,
+    ) {
+        const N_FRAMES: u32 = 3;
+        let image = asset_server.load("padded/SpriteSheet.png");
+        let layout = TextureAtlasLayout::from_grid(
+            UVec2::splat(32),
+            N_FRAMES,
+            1,
+            Some(UVec2::new(2, 0)),
+            None,
+        );
+        let layout = texture_atlas_layouts.add(layout);
+        commands.insert_resource(PlayerSpriteSheetResource {
+            image,
+            layout,
+            n_frames: N_FRAMES as usize,
+        });
+    }
+
+    /// Create player character
+    fn setup_player(mut commands: Commands, player_sheet: Res<PlayerSpriteSheetResource>) {
+        commands.spawn((
+            Name::new("Player"),
+            Player,
+            Sprite::from_atlas_image(
+                player_sheet.image.clone(),
+                TextureAtlas {
+                    layout: player_sheet.layout.clone(),
+                    index: 0,
+                },
+            ),
+            Transform::from_xyz(0.0, 0.0, 0.1).with_scale(TILE_ZOOM),
+        ));
+    }
+
+    /// Convert input key to -1.0 / +1.0
+    fn input_to_f32(input: &ButtonInput<KeyCode>, neg: KeyCode, pos: KeyCode) -> f32 {
+        if input.just_pressed(neg) {
+            -1.0
+        } else if input.just_pressed(pos) {
+            1.0
+        } else {
+            0.0
+        }
+    }
+
+    /// Move player around the map
+    fn move_player(
+        mut query: Query<(&mut Transform, &mut Sprite), With<Player>>,
+        keyboard: Res<ButtonInput<KeyCode>>,
+        player_sprite_sheet: Res<PlayerSpriteSheetResource>,
+    ) {
+        let direction = Vec3::new(
+            Self::input_to_f32(&keyboard, KeyCode::ArrowLeft, KeyCode::ArrowRight),
+            Self::input_to_f32(&keyboard, KeyCode::ArrowDown, KeyCode::ArrowUp),
+            0.0,
+        );
+
+        if direction != Vec3::ZERO {
+            for (mut transform, mut sprite) in query.iter_mut() {
+                transform.translation += direction;
+                if let Some(texture_atlas) = &mut sprite.texture_atlas {
+                    texture_atlas.index = (texture_atlas.index + 1) % player_sprite_sheet.n_frames
+                }
+            }
+        }
+    }
+}
+
 //
 // INIT
 //
@@ -25,12 +119,9 @@ fn main() {
                 })
                 .set(ImagePlugin::default_nearest()), // Pixel-art friendly
         )
-        .add_systems(PreStartup, (load_font, load_player))
-        .add_systems(
-            Startup,
-            (setup_grid, setup_camera, setup_player, setup_hello_world),
-        )
-        .add_systems(Update, move_player)
+        .add_plugins(PlayerPlugin)
+        .add_systems(PreStartup, (load_font,))
+        .add_systems(Startup, (setup_grid, setup_camera, setup_hello_world))
         .init_resource::<FontResource>()
         .init_resource::<PlayerSpriteSheetResource>()
         .add_plugins(InspectorPlugin)
@@ -144,82 +235,4 @@ fn setup_hello_world(mut commands: Commands, font: Res<FontResource>) {
     commands
         .entity(entity)
         .insert(Transform::from_xyz(0.0, 2.0, 0.5));
-}
-
-//
-// PLAYER
-//
-
-#[derive(Component)]
-struct Player;
-
-#[derive(Resource, Default, Clone)]
-struct PlayerSpriteSheetResource {
-    image: Handle<Image>,
-    layout: Handle<TextureAtlasLayout>,
-    n_frames: usize,
-}
-
-fn load_player(
-    mut commands: Commands,
-    asset_server: Res<AssetServer>,
-    mut texture_atlas_layouts: ResMut<Assets<TextureAtlasLayout>>,
-) {
-    const N_FRAMES: u32 = 3;
-    let image = asset_server.load("padded/SpriteSheet.png");
-    let layout =
-        TextureAtlasLayout::from_grid(UVec2::splat(32), N_FRAMES, 1, Some(UVec2::new(2, 0)), None);
-    let layout = texture_atlas_layouts.add(layout);
-    commands.insert_resource(PlayerSpriteSheetResource {
-        image,
-        layout,
-        n_frames: N_FRAMES as usize,
-    });
-}
-
-fn setup_player(mut commands: Commands, player_sheet: Res<PlayerSpriteSheetResource>) {
-    commands.spawn((
-        Name::new("Player"),
-        Player,
-        Sprite::from_atlas_image(
-            player_sheet.image.clone(),
-            TextureAtlas {
-                layout: player_sheet.layout.clone(),
-                index: 0,
-            },
-        ),
-        Transform::from_xyz(0.0, 0.0, 0.1).with_scale(TILE_ZOOM),
-    ));
-}
-
-fn input_to_f32(input: &ButtonInput<KeyCode>, neg: KeyCode, pos: KeyCode) -> f32 {
-    let mut value = 0.0;
-    if input.just_pressed(neg) {
-        value -= 1.0;
-    }
-    if input.just_pressed(pos) {
-        value += 1.0;
-    }
-    value
-}
-
-fn move_player(
-    mut query: Query<(&mut Transform, &mut Sprite), With<Player>>,
-    keyboard: Res<ButtonInput<KeyCode>>,
-    player_sprite_sheet: Res<PlayerSpriteSheetResource>,
-) {
-    let direction = Vec3::new(
-        input_to_f32(&keyboard, KeyCode::ArrowLeft, KeyCode::ArrowRight),
-        input_to_f32(&keyboard, KeyCode::ArrowDown, KeyCode::ArrowUp),
-        0.0,
-    );
-
-    if direction != Vec3::ZERO {
-        for (mut transform, mut sprite) in query.iter_mut() {
-            transform.translation += direction;
-            if let Some(texture_atlas) = &mut sprite.texture_atlas {
-                texture_atlas.index = (texture_atlas.index + 1) % player_sprite_sheet.n_frames
-            }
-        }
-    }
 }
