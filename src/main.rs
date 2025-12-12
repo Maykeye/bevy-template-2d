@@ -9,7 +9,7 @@ use inspector_plugin::InspectorPlugin;
 const TILE_SIZE_PIXELS: f32 = 32.0;
 const TILE_SCALE: Vec3 = Vec3::new(1.0 / TILE_SIZE_PIXELS, 1.0 / TILE_SIZE_PIXELS, 1.0);
 const WORLD_TILE_SIZE: f32 = 1.0;
-
+const WORLD_SIZE: UVec2 = UVec2::new(32, 32);
 const Z_GROUND: f32 = 0.0;
 const Z_CREATURES: f32 = 1.0;
 const Z_TEXT: f32 = 10.0;
@@ -275,10 +275,8 @@ fn setup_camera(mut commands: Commands) {
 // MAP
 //
 fn setup_grid(mut commands: Commands) {
-    let grid_range = 5;
-
-    for x in -grid_range..grid_range {
-        for y in -grid_range..grid_range {
+    for x in 0..WORLD_SIZE.x {
+        for y in 0..WORLD_SIZE.y {
             commands.spawn((
                 Sprite {
                     color: generate_color(x, y),
@@ -291,11 +289,11 @@ fn setup_grid(mut commands: Commands) {
     }
 }
 
-fn generate_color(x: i32, y: i32) -> Color {
+fn generate_color(x: u32, y: u32) -> Color {
     if x == 0 && y == 0 {
         return Color::srgb(1.0, 1.0, 1.0);
     }
-    let factor = 1.0 - 0.5 * ((x.abs() <= 1 && y.abs() <= 1) as i32) as f32;
+    let factor = 1.0 - 0.5 * ((x <= 3 && y <= 3) as i32) as f32;
     // voronoise
     let p = Vec2::new(x as f32, y as f32);
     let x = p.dot(Vec2::new(127.1, 311.7));
