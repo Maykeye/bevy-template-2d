@@ -14,6 +14,8 @@ const WORLD_VIEW_SIZE: UVec2 = WORLD_SIZE;
 const Z_GROUND: f32 = 0.0;
 const Z_CREATURES: f32 = 1.0;
 const Z_TEXT: f32 = 10.0;
+const PLR_MOVE_PER_SEC: f32 = 5.0;
+const BLT_SPEED_PER_SEC: f32 = 10.0;
 
 //
 // Common components and systems
@@ -89,7 +91,7 @@ impl SpawnBulletEvent {
             sprite_color: Color::default(),
             sprite_translation: Vec3::ZERO,
             sprite_rotation: 0.0,
-            move_delay: Duration::from_secs_f32(0.2),
+            move_delay: Duration::from_secs_f32(1.0 / BLT_SPEED_PER_SEC),
             lifetime: Duration::from_secs_f32(1.0),
         }
     }
@@ -159,6 +161,7 @@ impl Plugin for PlayerPlugin {
     fn build(&self, app: &mut App) {
         app.add_systems(PreStartup, (Self::load_player,))
             .add_systems(Startup, (Self::setup_player,))
+            .add_systems(PreUpdate, Self::player_tick_timers)
             .add_systems(
                 Update,
                 (
@@ -168,6 +171,9 @@ impl Plugin for PlayerPlugin {
             );
     }
 }
+
+#[derive(Component)]
+struct PlayerMovementDelay(Timer);
 
 impl PlayerPlugin {
     /// Load sprite sheet for player character
@@ -195,10 +201,16 @@ impl PlayerPlugin {
 
     /// Create player character
     fn setup_player(mut commands: Commands, player_sheet: Res<PlayerSpriteSheetResource>) {
+        let mut timer = Timer::new(
+            Duration::from_secs_f32(1.0 / PLR_MOVE_PER_SEC),
+            TimerMode::Once,
+        );
+        timer.finish();
         commands.spawn((
             Name::new("Player"),
             Player,
             GridDirection(Vec3::X),
+            PlayerMovementDelay(timer),
             Sprite::from_atlas_image(
                 player_sheet.image.clone(),
                 TextureAtlas {
@@ -212,18 +224,33 @@ impl PlayerPlugin {
 
     /// Convert input key to -1.0 / +1.0
     fn input_to_f32(input: &ButtonInput<KeyCode>, neg: KeyCode, pos: KeyCode) -> f32 {
-        if input.just_pressed(neg) {
+        if input.pressed(neg) {
             -1.0
-        } else if input.just_pressed(pos) {
+        } else if input.pressed(pos) {
             1.0
         } else {
             0.0
         }
     }
 
+    /// Update timers associated with player
+    fn player_tick_timers(q: Query<&mut PlayerMovementDelay>, time: Res<Time<Virtual>>) {
+        for mut plr_move in q {
+            plr_move.0.tick(time.delta());
+        }
+    }
+
     /// Move player around the map
     fn player_move(
-        mut query: Query<(&mut Transform, &mut Sprite, &mut GridDirection), With<Player>>,
+        mut query: Query<
+            (
+                &mut Transform,
+                &mut Sprite,
+                &mut GridDirection,
+                &mut PlayerMovementDelay,
+            ),
+            With<Player>,
+        >,
         keyboard: Res<ButtonInput<KeyCode>>,
         player_sprite_sheet: Res<PlayerSpriteSheetResource>,
     ) {
@@ -232,18 +259,24 @@ impl PlayerPlugin {
             Self::input_to_f32(&keyboard, KeyCode::ArrowDown, KeyCode::ArrowUp),
             0.0,
         );
-
-        if direction != Vec3::ZERO {
-            let Ok((mut transform, mut sprite, mut grid_dir)) = query.single_mut() else {
-                return;
-            };
-            transform.translation += direction;
-            if let Some(texture_atlas) = &mut sprite.texture_atlas {
-                texture_atlas.index = (texture_atlas.index + 1) % player_sprite_sheet.n_frames
-            }
-
-            grid_dir.0 = direction;
+        if direction == Vec3::ZERO {
+            return;
         }
+
+        let Ok((mut transform, mut sprite, mut grid_dir, mut delay)) = query.single_mut() else {
+            return;
+        };
+
+        if !delay.0.is_finished() {
+            return;
+        }
+        delay.0.reset();
+        transform.translation += direction;
+        if let Some(texture_atlas) = &mut sprite.texture_atlas {
+            texture_atlas.index = (texture_atlas.index + 1) % player_sprite_sheet.n_frames
+        }
+
+        grid_dir.0 = direction;
     }
 
     fn player_shoot(
