@@ -15,11 +15,42 @@ const Z_GROUND: f32 = 0.0;
 const Z_CREATURES: f32 = 1.0;
 const Z_TEXT: f32 = 10.0;
 
-// Common components
+//
+// Common components and systems
+//
 #[derive(Component, Default)]
 struct GridDirection(Vec3);
 
+#[derive(Component)]
+struct DespawnIn(Timer);
+
+///
+/// Example of common systems plugin
+///
+struct CommonUtilsPlugin;
+impl Plugin for CommonUtilsPlugin {
+    fn build(&self, app: &mut App) {
+        app.add_systems(PostUpdate, Self::despawn_scheduled_entities);
+    }
+}
+impl CommonUtilsPlugin {
+    fn despawn_scheduled_entities(
+        mut commands: Commands,
+        q: Query<(Entity, &mut DespawnIn)>,
+        time: Res<Time<Virtual>>,
+    ) {
+        for (e, mut despawn_in) in q {
+            despawn_in.0.tick(time.delta());
+            if despawn_in.0.just_finished() {
+                commands.entity(e).despawn();
+            }
+        }
+    }
+}
+
+//
 // Example of bullet plugin
+//
 #[derive(Component)]
 #[require(Transform, Visibility)]
 struct Bullet;
@@ -46,6 +77,7 @@ pub struct SpawnBulletEvent {
     pub bullet_translation: Vec3,
     pub bullet_rotation: f32,
     pub move_delay: Duration,
+    pub lifetime: Duration,
 }
 
 impl SpawnBulletEvent {
@@ -57,7 +89,8 @@ impl SpawnBulletEvent {
             bullet_color: Color::default(),
             bullet_translation: Vec3::ZERO,
             bullet_rotation: 0.0,
-            move_delay: Duration::from_secs_f32(0.5),
+            move_delay: Duration::from_secs_f32(0.2),
+            lifetime: Duration::from_secs_f32(1.0),
         }
     }
 }
@@ -87,6 +120,7 @@ impl BulletPlugin {
         let _bullet = cmds
             .spawn((
                 Bullet,
+                DespawnIn(Timer::new(ev.lifetime, TimerMode::Once)),
                 BulletMove {
                     direction,
                     timer: Timer::new(ev.move_delay, TimerMode::Repeating),
@@ -250,7 +284,7 @@ fn main() {
                 })
                 .set(ImagePlugin::default_nearest()), // Pixel-art friendly
         )
-        .add_plugins((PlayerPlugin, BulletPlugin))
+        .add_plugins((CommonUtilsPlugin, PlayerPlugin, BulletPlugin))
         .add_systems(PreStartup, (load_font,))
         .add_systems(Startup, (setup_grid, setup_camera, setup_hello_world))
         .init_resource::<FontResource>()
