@@ -275,18 +275,26 @@ fn setup_camera(mut commands: Commands) {
 // MAP
 //
 fn setup_grid(mut commands: Commands) {
-    for x in 0..WORLD_SIZE.x {
-        for y in 0..WORLD_SIZE.y {
-            commands.spawn((
-                Sprite {
-                    color: generate_color(x, y),
-                    custom_size: Some(Vec2::splat(WORLD_TILE_SIZE)),
-                    ..default()
-                },
-                Transform::from_xyz(x as f32, y as f32, Z_GROUND),
-            ));
-        }
-    }
+    commands
+        .spawn((
+            Visibility::default(),
+            Transform::default(),
+            Name::new("GameMap"),
+        ))
+        .with_children(|c| {
+            for x in 0..WORLD_SIZE.x {
+                for y in 0..WORLD_SIZE.y {
+                    c.spawn((
+                        Sprite {
+                            color: generate_color(x, y),
+                            custom_size: Some(Vec2::splat(WORLD_TILE_SIZE)),
+                            ..default()
+                        },
+                        Transform::from_xyz(x as f32, y as f32, Z_GROUND),
+                    ));
+                }
+            }
+        });
 }
 
 fn generate_color(x: u32, y: u32) -> Color {
