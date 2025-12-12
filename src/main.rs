@@ -379,8 +379,10 @@ fn spawn_bytes_line(
         (sprite, tr)
     });
 
+    let name = format!("TxtLine: {}", line.escape_ascii());
+
     commands
-        .spawn((BitmapFontText,))
+        .spawn((BitmapFontText, Name::new(name)))
         .with_children(|parent| {
             for letter in letters {
                 parent.spawn(letter);
