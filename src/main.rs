@@ -72,10 +72,10 @@ impl Plugin for BulletPlugin {
 pub struct SpawnBulletEvent {
     pub position: Vec3,
     pub direction: Vec3,
-    pub bullet_sprite: u8,
-    pub bullet_color: Color,
-    pub bullet_translation: Vec3,
-    pub bullet_rotation: f32,
+    pub sprite_index: u8,
+    pub sprite_color: Color,
+    pub sprite_translation: Vec3,
+    pub sprite_rotation: f32,
     pub move_delay: Duration,
     pub lifetime: Duration,
 }
@@ -85,10 +85,10 @@ impl SpawnBulletEvent {
         Self {
             position,
             direction,
-            bullet_sprite,
-            bullet_color: Color::default(),
-            bullet_translation: Vec3::ZERO,
-            bullet_rotation: 0.0,
+            sprite_index: bullet_sprite,
+            sprite_color: Color::default(),
+            sprite_translation: Vec3::ZERO,
+            sprite_rotation: 0.0,
             move_delay: Duration::from_secs_f32(0.2),
             lifetime: Duration::from_secs_f32(1.0),
         }
@@ -112,10 +112,10 @@ impl BulletPlugin {
 
         let angle = (-direction).xy().to_angle();
 
-        let (mut sprite, mut sprite_tr) = font.make_char_template(ev.bullet_sprite);
-        sprite.color = ev.bullet_color;
-        sprite_tr.translation = ev.bullet_translation;
-        sprite_tr.rotation = Quat::from_rotation_z(ev.bullet_rotation);
+        let (mut sprite, mut sprite_tr) = font.make_char_template(ev.sprite_index);
+        sprite.color = ev.sprite_color;
+        sprite_tr.translation = ev.sprite_translation;
+        sprite_tr.rotation = Quat::from_rotation_z(ev.sprite_rotation);
 
         let _bullet = cmds
             .spawn((
@@ -260,8 +260,8 @@ impl PlayerPlugin {
         };
 
         cmds.trigger(SpawnBulletEvent {
-            bullet_color: Color::srgba(1.0, 0.0, 0.1, 0.9),
-            bullet_rotation: f32::consts::FRAC_PI_2,
+            sprite_color: Color::srgba(1.0, 0.0, 0.1, 0.9),
+            sprite_rotation: f32::consts::FRAC_PI_2,
             ..SpawnBulletEvent::new(p_transform.translation, p_direction.0, b'W')
         });
     }
