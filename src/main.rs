@@ -10,6 +10,7 @@ const TILE_SIZE_PIXELS: f32 = 32.0;
 const TILE_SCALE: Vec3 = Vec3::new(1.0 / TILE_SIZE_PIXELS, 1.0 / TILE_SIZE_PIXELS, 1.0);
 const WORLD_TILE_SIZE: f32 = 1.0;
 const WORLD_SIZE: UVec2 = UVec2::new(32, 32);
+const WORLD_VIEW_SIZE: UVec2 = WORLD_SIZE;
 const Z_GROUND: f32 = 0.0;
 const Z_CREATURES: f32 = 1.0;
 const Z_TEXT: f32 = 10.0;
@@ -263,12 +264,20 @@ fn main() {
 //
 fn setup_camera(mut commands: Commands) {
     let projection = OrthographicProjection {
-        scaling_mode: ScalingMode::WindowSize,
-        scale: TILE_SCALE.x,
+        scaling_mode: ScalingMode::AutoMin {
+            min_width: WORLD_VIEW_SIZE.x as f32,
+            min_height: WORLD_VIEW_SIZE.y as f32,
+        },
         ..OrthographicProjection::default_2d()
     };
-
-    commands.spawn((Camera2d, Projection::Orthographic(projection)));
+    let center_x = (WORLD_VIEW_SIZE.x as f32 - 1.0) / 2.0;
+    let center_y = (WORLD_VIEW_SIZE.y as f32 - 1.0) / 2.0;
+    commands.spawn((
+        Name::new("Camera"),
+        Camera2d,
+        Projection::Orthographic(projection),
+        Transform::from_xyz(center_x, center_y, 0.0),
+    ));
 }
 
 //
