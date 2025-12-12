@@ -1,6 +1,7 @@
 use bevy::camera::ScalingMode;
 use bevy::input::ButtonInput;
 use bevy::prelude::*;
+use core::f32;
 mod inspector_plugin;
 use inspector_plugin::InspectorPlugin;
 
@@ -22,29 +23,52 @@ struct Bullet;
 // Example of bullet plugin
 struct BulletPlugin;
 impl Plugin for BulletPlugin {
-    fn build(&self, _app: &mut App) {
-        return;
+    fn build(&self, app: &mut App) {
+        app.add_observer(Self::spawn_bullet);
+    }
+}
+
+#[derive(Event)]
+pub struct SpawnBulletEvent {
+    pub position: Vec3,
+    pub direction: Vec3,
+    pub bullet_sprite: u8,
+    pub bullet_color: Color,
+    pub bullet_translation: Vec3,
+    pub bullet_rotation: f32,
+}
+
+impl SpawnBulletEvent {
+    pub fn new(position: Vec3, direction: Vec3, bullet_sprite: u8) -> Self {
+        Self {
+            position,
+            direction,
+            bullet_sprite,
+            bullet_color: Color::default(),
+            bullet_translation: Vec3::ZERO,
+            bullet_rotation: 0.0,
+        }
     }
 }
 
 impl BulletPlugin {
-    // TODO: translate it as event
-    fn shoot(cmds: &mut Commands, shooter_pos: Vec3, direction: Vec3, font: &FontResource) {
-        // Pick direction to shoot at
-        let direction = if direction == Vec3::ZERO {
+    fn spawn_bullet(ev: On<SpawnBulletEvent>, mut cmds: Commands, font: Res<FontResource>) {
+        // Ensure direction is normal
+        let direction = if ev.direction == Vec3::ZERO {
             Vec3::X
         } else {
-            direction
+            ev.direction
         };
 
-        // Spawn at given direction
-        let spawn_pos = shooter_pos + direction + Vec3::Z * shooter_pos.z;
+        // Calculate first frame position (it always adds direction)
+        let spawn_pos = ev.position + direction;
 
         let angle = (-direction).xy().to_angle();
 
-        let (mut sprite, mut sprite_tr) = font.make_char_template(b'~');
-        sprite.color = Color::srgba(1.0, 0.0, 0.0, 0.8);
-        sprite_tr.translation.y = -0.33;
+        let (mut sprite, mut sprite_tr) = font.make_char_template(ev.bullet_sprite);
+        sprite.color = ev.bullet_color;
+        sprite_tr.translation = ev.bullet_translation;
+        sprite_tr.rotation = Quat::from_rotation_z(ev.bullet_rotation);
 
         let _bullet = cmds
             .spawn((
@@ -166,7 +190,6 @@ impl PlayerPlugin {
         mut cmds: Commands,
         q: Query<(&Transform, &GridDirection), With<Player>>,
         keyboard: Res<ButtonInput<KeyCode>>,
-        font: Res<FontResource>,
     ) {
         if !keyboard.just_pressed(KeyCode::Space) {
             return;
@@ -176,8 +199,11 @@ impl PlayerPlugin {
             return;
         };
 
-        // Figure out where to spawn the bullet
-        BulletPlugin::shoot(&mut cmds, p_transform.translation, p_direction.0, &font);
+        cmds.trigger(SpawnBulletEvent {
+            bullet_color: Color::srgba(1.0, 0.0, 0.1, 0.9),
+            bullet_rotation: f32::consts::FRAC_PI_2,
+            ..SpawnBulletEvent::new(p_transform.translation, p_direction.0, b'W')
+        });
     }
 }
 
