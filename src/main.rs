@@ -2,6 +2,7 @@ use bevy::camera::ScalingMode;
 use bevy::input::ButtonInput;
 use bevy::prelude::*;
 use core::f32;
+use std::time::Duration;
 mod inspector_plugin;
 use inspector_plugin::InspectorPlugin;
 
@@ -17,14 +18,21 @@ const Z_TEXT: f32 = 10.0;
 #[derive(Component, Default)]
 struct GridDirection(Vec3);
 #[derive(Component)]
-#[require(Transform, GridDirection, Visibility)]
+#[require(Transform, Visibility)]
 struct Bullet;
+
+#[derive(Component)]
+struct BulletMove {
+    direction: Vec3,
+    timer: Timer,
+}
 
 // Example of bullet plugin
 struct BulletPlugin;
 impl Plugin for BulletPlugin {
     fn build(&self, app: &mut App) {
-        app.add_observer(Self::spawn_bullet);
+        app.add_systems(PreUpdate, Self::move_bullet)
+            .add_observer(Self::spawn_bullet);
     }
 }
 
@@ -36,6 +44,7 @@ pub struct SpawnBulletEvent {
     pub bullet_color: Color,
     pub bullet_translation: Vec3,
     pub bullet_rotation: f32,
+    pub move_delay: Duration,
 }
 
 impl SpawnBulletEvent {
@@ -47,11 +56,15 @@ impl SpawnBulletEvent {
             bullet_color: Color::default(),
             bullet_translation: Vec3::ZERO,
             bullet_rotation: 0.0,
+            move_delay: Duration::from_secs_f32(0.5),
         }
     }
 }
 
 impl BulletPlugin {
+    //
+    // Event that is triggered from other systems to spawn bullet
+    //
     fn spawn_bullet(ev: On<SpawnBulletEvent>, mut cmds: Commands, font: Res<FontResource>) {
         // Ensure direction is normal
         let direction = if ev.direction == Vec3::ZERO {
@@ -73,10 +86,22 @@ impl BulletPlugin {
         let _bullet = cmds
             .spawn((
                 Bullet,
-                GridDirection(direction),
+                BulletMove {
+                    direction,
+                    timer: Timer::new(ev.move_delay, TimerMode::Repeating),
+                },
                 Transform::from_translation(spawn_pos).with_rotation(Quat::from_rotation_z(angle)),
             ))
             .with_child((sprite, sprite_tr));
+    }
+
+    fn move_bullet(q: Query<(&mut Transform, &mut BulletMove)>, vtime: Res<Time<Virtual>>) {
+        for (mut tr, mut mov) in q {
+            mov.timer.tick(vtime.delta());
+            if mov.timer.just_finished() {
+                tr.translation += mov.direction;
+            }
+        }
     }
 }
 
