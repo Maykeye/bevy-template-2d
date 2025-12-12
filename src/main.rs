@@ -18,6 +18,8 @@ const Z_TEXT: f32 = 10.0;
 // Common components
 #[derive(Component, Default)]
 struct GridDirection(Vec3);
+
+// Example of bullet plugin
 #[derive(Component)]
 #[require(Transform, Visibility)]
 struct Bullet;
@@ -27,8 +29,6 @@ struct BulletMove {
     direction: Vec3,
     timer: Timer,
 }
-
-// Example of bullet plugin
 struct BulletPlugin;
 impl Plugin for BulletPlugin {
     fn build(&self, app: &mut App) {
@@ -164,7 +164,7 @@ impl PlayerPlugin {
         commands.spawn((
             Name::new("Player"),
             Player,
-            GridDirection::default(),
+            GridDirection(Vec3::X),
             Sprite::from_atlas_image(
                 player_sheet.image.clone(),
                 TextureAtlas {
