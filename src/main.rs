@@ -5,6 +5,7 @@ use core::f32;
 use std::time::Duration;
 mod inspector_plugin;
 use inspector_plugin::InspectorPlugin;
+use rand::{Rng, rng};
 
 const TILE_SIZE_PIXELS: f32 = 32.0;
 const TILE_SCALE: Vec3 = Vec3::new(1.0 / TILE_SIZE_PIXELS, 1.0 / TILE_SIZE_PIXELS, 1.0);
@@ -16,19 +17,21 @@ const Z_CREATURES: f32 = 1.0;
 const Z_TEXT: f32 = 10.0;
 const PLR_MOVE_PER_SEC: f32 = 5.0;
 const BLT_SPEED_PER_SEC: f32 = 10.0;
+const ENM_SPAWN_PER_SEC_START: f32 = 2.0;
 
-//
+///
+/// Example of common systems plugin
+///
 // Common components and systems
-//
+#[derive(Component, Default)]
+#[require(Visibility, Transform)]
+struct Creature;
+
 #[derive(Component, Default)]
 struct GridDirection(Vec3);
 
 #[derive(Component)]
 struct DespawnIn(Timer);
-
-///
-/// Example of common systems plugin
-///
 struct CommonUtilsPlugin;
 impl Plugin for CommonUtilsPlugin {
     fn build(&self, app: &mut App) {
@@ -143,10 +146,84 @@ impl BulletPlugin {
 }
 
 //
+// Example of enemy plugin
+//
+
+#[derive(Component)]
+struct EnemySpawner(Timer);
+
+struct EnemyPlugin;
+impl Plugin for EnemyPlugin {
+    fn build(&self, app: &mut App) {
+        app.add_systems(PostStartup, Self::setup_spawner)
+            .add_systems(PreUpdate, Self::spawn_enemies);
+    }
+}
+
+#[derive(Component)]
+#[require(Creature)]
+struct Enemy;
+
+impl EnemyPlugin {
+    fn setup_spawner(mut cmds: Commands) {
+        cmds.spawn((
+            Name::new("Spawner"),
+            EnemySpawner(Timer::new(
+                Duration::from_secs_f32(ENM_SPAWN_PER_SEC_START),
+                TimerMode::Repeating,
+            )),
+        ));
+    }
+
+    fn spawn_enemies(
+        mut cmds: Commands,
+        mut q_spawner: Query<&mut EnemySpawner>,
+        q_creatures: Query<&Transform, (With<Creature>, Without<EnemySpawner>)>,
+        time: Res<Time<Virtual>>,
+        font: Res<FontResource>,
+    ) {
+        let Ok(mut spawner) = q_spawner.single_mut() else {
+            return;
+        };
+        spawner.0.tick(time.delta());
+        if !spawner.0.just_finished() {
+            return;
+        }
+
+        let mut rng = rng();
+        let xy = IVec2::new(
+            rng.random_range(0..WORLD_SIZE.x) as i32,
+            rng.random_range(0..WORLD_SIZE.y) as i32,
+        );
+
+        if q_creatures
+            .iter()
+            .any(|other| other.translation.xy().as_ivec2() == xy)
+        {
+            return;
+        }
+
+        let sprite_idx = rng.random_range(1..=2);
+        let tr = Transform::from_xyz(xy.x as f32, xy.y as f32, Z_TEXT);
+
+        let (mut sprite, sprite_tr) = font.make_char_template(sprite_idx);
+
+        sprite.color = Color::srgb(
+            rng.random_range(0.6..1.0),
+            rng.random_range(0.6..1.0),
+            rng.random_range(0.6..1.0),
+        );
+
+        cmds.spawn((Enemy, tr, Name::new("Enemy")))
+            .with_child((sprite, sprite_tr));
+    }
+}
+
+//
 // Example of player plugin
 //
 #[derive(Component)]
-#[require(Transform, GridDirection, Visibility)]
+#[require(Transform, GridDirection, Visibility, Creature)]
 struct Player;
 
 #[derive(Resource, Default, Clone)]
@@ -317,7 +394,7 @@ fn main() {
                 })
                 .set(ImagePlugin::default_nearest()), // Pixel-art friendly
         )
-        .add_plugins((CommonUtilsPlugin, PlayerPlugin, BulletPlugin))
+        .add_plugins((CommonUtilsPlugin, PlayerPlugin, EnemyPlugin, BulletPlugin))
         .add_systems(PreStartup, (load_font,))
         .add_systems(Startup, (setup_grid, setup_camera, setup_hello_world))
         .init_resource::<FontResource>()
@@ -374,17 +451,13 @@ fn setup_grid(mut commands: Commands) {
 }
 
 fn generate_color(x: u32, y: u32) -> Color {
-    if x == 0 && y == 0 {
-        return Color::srgb(1.0, 1.0, 1.0);
-    }
-    let factor = 1.0 - 0.5 * ((x <= 3 && y <= 3) as i32) as f32;
     // voronoise
     let p = Vec2::new(x as f32, y as f32);
     let x = p.dot(Vec2::new(127.1, 311.7));
     let y = p.dot(Vec2::new(269.5, 183.3));
     let z = p.dot(Vec2::new(419.2, 371.9));
     let rgb = (Vec3::new(x.sin(), y.sin(), z.sin()) * 43758.5453).fract();
-    let rgb = rgb.abs() * factor;
+    let rgb = rgb.abs() * 0.5;
 
     Color::srgb(rgb.x, rgb.y, rgb.z)
 }
