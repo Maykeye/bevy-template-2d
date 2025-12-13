@@ -1,3 +1,4 @@
+use core::f32;
 use std::time::Duration;
 
 use bevy::camera::ScalingMode;
@@ -9,6 +10,7 @@ use inspector_plugin::InspectorPlugin;
 const WORLD_SIZE: UVec2 = UVec2::new(32, 32);
 const PLR_MOVE_PER_SEC: f32 = 5.0;
 const Z_CREATURES: f32 = 1.0;
+const BLT_SPEED_PER_SEC: f32 = 10.0;
 
 /// Bevy extensions
 trait ToUnit {
@@ -32,6 +34,98 @@ struct Creature;
 
 #[derive(Component, Default)]
 struct GridDirection(Vec3);
+
+//
+// Example of bullet plugin
+//
+#[derive(Component)]
+#[require(Transform, Visibility)]
+struct Bullet;
+
+#[derive(Component)]
+struct BulletMove {
+    direction: Vec3,
+    timer: Timer,
+}
+struct BulletPlugin;
+impl Plugin for BulletPlugin {
+    fn build(&self, app: &mut App) {
+        app.add_systems(PreUpdate, Self::move_bullet)
+            .add_observer(Self::spawn_bullet);
+    }
+}
+
+#[derive(Event)]
+pub struct SpawnBulletEvent {
+    pub position: Vec3,
+    pub direction: Vec3,
+    pub sprite_index: u8,
+    pub sprite_color: Color,
+    pub sprite_translation: Vec3,
+    pub sprite_rotation: f32,
+    pub move_delay: Duration,
+    pub lifetime: Duration,
+}
+
+impl SpawnBulletEvent {
+    pub fn new(position: Vec3, direction: Vec3, bullet_sprite: u8) -> Self {
+        Self {
+            position,
+            direction,
+            sprite_index: bullet_sprite,
+            sprite_color: Color::default(),
+            sprite_translation: Vec3::ZERO,
+            sprite_rotation: 0.0,
+            move_delay: Duration::from_secs_f32(1.0 / BLT_SPEED_PER_SEC),
+            lifetime: Duration::from_secs_f32(1.0),
+        }
+    }
+}
+
+impl BulletPlugin {
+    //
+    // Event that is triggered from other systems to spawn bullet
+    //
+    fn spawn_bullet(ev: On<SpawnBulletEvent>, mut cmds: Commands, font: Res<FontResource>) {
+        // Ensure direction is normal
+        let direction = if ev.direction == Vec3::ZERO {
+            Vec3::X
+        } else {
+            ev.direction
+        };
+
+        // Calculate first frame position (it always adds direction)
+        let spawn_pos = ev.position + direction;
+
+        let angle = (-direction).xy().to_angle();
+
+        let (mut sprite_tr, mut sprite) =
+            font.make_char_template(ev.sprite_translation, ev.sprite_index);
+        sprite_tr = sprite_tr.with_rotation(Quat::from_rotation_z(ev.sprite_rotation));
+        sprite.color = ev.sprite_color;
+
+        let _bullet = cmds
+            .spawn((
+                Bullet,
+                //DespawnIn(Timer::new(ev.lifetime, TimerMode::Once)),
+                BulletMove {
+                    direction,
+                    timer: Timer::new(ev.move_delay, TimerMode::Repeating),
+                },
+                Transform::from_translation(spawn_pos).with_rotation(Quat::from_rotation_z(angle)),
+            ))
+            .with_child((sprite, sprite_tr));
+    }
+
+    fn move_bullet(q: Query<(&mut Transform, &mut BulletMove)>, vtime: Res<Time<Virtual>>) {
+        for (mut tr, mut mov) in q {
+            mov.timer.tick(vtime.delta());
+            if mov.timer.just_finished() {
+                tr.translation += mov.direction;
+            }
+        }
+    }
+}
 
 //
 // Example of player plugin
@@ -185,13 +279,11 @@ impl PlayerPlugin {
             return;
         };
 
-        /*
         cmds.trigger(SpawnBulletEvent {
             sprite_color: Color::srgba(1.0, 0.0, 0.1, 0.9),
             sprite_rotation: f32::consts::FRAC_PI_2,
             ..SpawnBulletEvent::new(p_transform.translation, p_direction.0, b'W')
         });
-        */
     }
 }
 
@@ -203,7 +295,7 @@ fn main() {
         .add_plugins(
             DefaultPlugins.set(ImagePlugin::default_nearest()), // Pixel-art friendly
         )
-        .add_plugins(PlayerPlugin)
+        .add_plugins((PlayerPlugin, BulletPlugin))
         .add_systems(PreStartup, (load_font,))
         .add_systems(Startup, (setup_grid, setup_camera))
         .add_systems(Update, update_camera_scale)
