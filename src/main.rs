@@ -198,38 +198,50 @@ impl EnemyPlugin {
             Query<(&mut Sprite, &mut ActiveGameObject)>,
         )>,
     ) {
-        // We need to build entities that are in the same grid cells
-        let mut destroy_me = HashMap::new();
-        for (ent, tr, obj) in param_set.p0().iter_mut() {
-            let pos = tr.translation.xy().as_ivec2();
-            let ents = destroy_me.entry(pos).or_insert_with(|| vec![]);
+        fn find_occupants(
+            mut q_search: Query<(Entity, &Transform, &ActiveGameObject), Without<Player>>,
+        ) -> HashMap<IVec2, Vec<(Entity, ActiveGameObject)>> {
+            let mut destroy_me = HashMap::new();
+            for (ent, tr, obj) in q_search.iter_mut() {
+                let pos = tr.translation.xy().as_ivec2();
+                let ents = destroy_me.entry(pos).or_insert_with(|| vec![]);
 
-            ents.push((ent, *obj));
+                ents.push((ent, *obj));
+            }
+            destroy_me
         }
-        let mut rng = rng();
 
-        // For now let's just despawn all occupants
-        destroy_me
-            .into_iter()
-            .map(|(_, v)| v)
-            .filter(|v| v.len() > 1)
-            .flatten()
-            .for_each(|(ent, obj)| match obj {
-                ActiveGameObject::Bullet => {
-                    cmds.entity(ent).despawn();
-                }
-                ActiveGameObject::Enemy => {
-                    if let Ok((mut sp, mut obj)) = param_set.p1().get_mut(ent) {
-                        if let Some(atlas) = &mut sp.texture_atlas {
-                            atlas.index = rng.random_range(b'A'..=b'Z') as usize;
-                        }
-                        *obj = ActiveGameObject::Garbage;
+        fn handle_collision(
+            cmds: &mut Commands,
+            destroy_me: HashMap<IVec2, Vec<(Entity, ActiveGameObject)>>,
+            mut q_edit: Query<(&mut Sprite, &mut ActiveGameObject)>,
+        ) {
+            let mut rng = rng();
+            destroy_me
+                .into_iter()
+                .map(|(_, v)| v)
+                .filter(|v| v.len() > 1)
+                .flatten()
+                .for_each(|(ent, obj)| match obj {
+                    ActiveGameObject::Bullet => {
+                        cmds.entity(ent).despawn();
                     }
+                    ActiveGameObject::Enemy => {
+                        if let Ok((mut sp, mut obj)) = q_edit.get_mut(ent) {
+                            if let Some(atlas) = &mut sp.texture_atlas {
+                                atlas.index = rng.random_range(b'A'..=b'Z') as usize;
+                            }
+                            *obj = ActiveGameObject::Garbage;
+                        }
 
-                    cmds.entity(ent).remove::<(Enemy, EnemyMovementDelay)>();
-                }
-                ActiveGameObject::Garbage => { /*NOP*/ }
-            });
+                        cmds.entity(ent).remove::<(Enemy, EnemyMovementDelay)>();
+                    }
+                    ActiveGameObject::Garbage => { /*NOP*/ }
+                });
+        }
+
+        let destroy_me = find_occupants(param_set.p0());
+        handle_collision(&mut cmds, destroy_me, param_set.p1());
     }
 
     fn enemies_move(
