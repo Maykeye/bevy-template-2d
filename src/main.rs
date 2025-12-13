@@ -160,6 +160,11 @@ impl BulletPlugin {
 
 #[derive(Component)]
 struct EnemySpawner(Timer);
+#[derive(Component)]
+#[require(Creature)]
+struct Enemy;
+#[derive(Component)]
+struct EnemyMovementDelay(Timer);
 
 struct EnemyPlugin;
 impl Plugin for EnemyPlugin {
@@ -171,19 +176,50 @@ impl Plugin for EnemyPlugin {
                     Self::enemies_spawn,
                     Self::enemies_time_tick,
                     Self::enemies_move,
+                    Self::enemies_collide,
                 )
                     .chain(),
             );
     }
 }
 
-#[derive(Component)]
-#[require(Creature)]
-struct Enemy;
-#[derive(Component)]
-struct EnemyMovementDelay(Timer);
-
 impl EnemyPlugin {
+    fn enemies_collide(
+        mut cmds: Commands,
+        mut q: Query<(Entity, &mut Transform, &mut Sprite), (With<Enemy>, Without<Player>)>,
+    ) {
+        // Find robots that collide with other robots
+        let robots_to_kill = q
+            .iter()
+            .filter(|(cur_ent, cur_tr, _)| {
+                let cur_pos = cur_tr.translation.xy().as_ivec2();
+                let cur_ent = *cur_ent;
+                q.iter().any(|(other_ent, &other_tr, _)| {
+                    other_ent != cur_ent && other_tr.translation.xy().as_ivec2() == cur_pos
+                })
+            })
+            .map(|d| d.0)
+            .collect::<Vec<_>>();
+        if robots_to_kill.is_empty() {
+            return;
+        }
+
+        let mut rng = rng();
+        // Now we iterate over all robots again, but this time the iteration is mutable
+        for (ent, _, mut sprite) in q.iter_mut() {
+            // We filter robots that are not colliding
+            if !robots_to_kill.iter().any(|x| *x == ent) {
+                continue;
+            }
+
+            // Robots are no longer robots
+            cmds.entity(ent).remove::<(Enemy, EnemyMovementDelay)>();
+            if let Some(atlas) = &mut sprite.texture_atlas {
+                atlas.index = rng.random_range(b'A'..=b'Z') as usize;
+            }
+        }
+    }
+
     fn enemies_move(
         q: Query<(&mut Transform, &EnemyMovementDelay), Without<Player>>,
         p: Query<&Transform, With<Player>>,
@@ -339,6 +375,13 @@ impl PlayerPlugin {
         );
         timer.finish();
 
+        let player_pos = Vec3::new(
+            WORLD_SIZE.x as f32 / 2.0,
+            WORLD_SIZE.y as f32 / 2.0,
+            Z_CREATURES,
+        )
+        .floor();
+
         commands.spawn((
             Name::new("Player"),
             Player,
@@ -352,7 +395,7 @@ impl PlayerPlugin {
                 },
             )
             .to_unit(),
-            Transform::from_xyz(0.0, 0.0, Z_CREATURES),
+            Transform::from_translation(player_pos),
         ));
     }
 
@@ -455,11 +498,13 @@ fn main() {
 // CAMERA
 //
 fn setup_camera(mut commands: Commands) {
+    let pos = Vec3::new(WORLD_SIZE.x as f32 / 2.0, WORLD_SIZE.y as f32 / 2.0, 0.0);
     commands.spawn((
         Name::new("Camera"),
         Camera2d,
         Msaa::Off,
         Projection::Orthographic(OrthographicProjection::default_2d()),
+        Transform::from_translation(pos),
     ));
 }
 fn update_camera_scale(
