@@ -1,4 +1,5 @@
 use bevy::input::ButtonInput;
+use bevy::platform::collections::HashMap;
 use bevy::prelude::*;
 use bevy::{camera::ScalingMode, window::WindowResized};
 use core::f32;
@@ -24,6 +25,9 @@ const ENM_MOVE_PER_SEC: f32 = 1.50;
 #[derive(Component, Default)]
 #[require(Visibility, Transform)]
 struct Creature;
+#[derive(Component, Default)]
+#[require(Visibility, Transform)]
+struct ActiveGameObject;
 
 #[derive(Component, Default)]
 struct GridDirection(Vec3);
@@ -66,7 +70,7 @@ impl SpriteExt for Sprite {
 // Example of bullet plugin
 //
 #[derive(Component)]
-#[require(Transform, Visibility)]
+#[require(Transform, Visibility, ActiveGameObject)]
 struct Bullet;
 
 #[derive(Component)]
@@ -124,24 +128,22 @@ impl BulletPlugin {
         // Calculate first frame position (it always adds direction)
         let spawn_pos = ev.position + direction;
 
-        let angle = (-direction).xy().to_angle();
+        let angle = (-direction).xy().to_angle() + ev.sprite_rotation;
 
-        let (mut sprite_tr, mut sprite) =
-            font.make_char_template(ev.sprite_translation, ev.sprite_index);
-        sprite_tr = sprite_tr.with_rotation(Quat::from_rotation_z(ev.sprite_rotation));
+        let (tr, mut sprite) = font.make_char_template(spawn_pos, ev.sprite_index);
         sprite.color = ev.sprite_color;
 
-        let _bullet = cmds
-            .spawn((
-                Bullet,
-                DespawnIn(Timer::new(ev.lifetime, TimerMode::Once)),
-                BulletMove {
-                    direction,
-                    timer: Timer::new(ev.move_delay, TimerMode::Repeating),
-                },
-                Transform::from_translation(spawn_pos).with_rotation(Quat::from_rotation_z(angle)),
-            ))
-            .with_child((sprite, sprite_tr));
+        let _bullet = cmds.spawn((
+            Name::new("bullet"),
+            Bullet,
+            DespawnIn(Timer::new(ev.lifetime, TimerMode::Once)),
+            BulletMove {
+                direction,
+                timer: Timer::new(ev.move_delay, TimerMode::Repeating),
+            },
+            sprite,
+            tr.with_rotation(Quat::from_rotation_z(angle)),
+        ));
     }
 
     fn move_bullet(q: Query<(&mut Transform, &mut BulletMove)>, vtime: Res<Time<Virtual>>) {
@@ -161,7 +163,7 @@ impl BulletPlugin {
 #[derive(Component)]
 struct EnemySpawner(Timer);
 #[derive(Component)]
-#[require(Creature)]
+#[require(Creature, ActiveGameObject)]
 struct Enemy;
 #[derive(Component)]
 struct EnemyMovementDelay(Timer);
@@ -186,42 +188,25 @@ impl Plugin for EnemyPlugin {
 impl EnemyPlugin {
     fn enemies_collide(
         mut cmds: Commands,
-        mut q: Query<
-            (Entity, &mut Transform, &mut Sprite, Option<&Enemy>),
-            (With<Creature>, Without<Player>),
-        >,
+        q: Query<(Entity, &Transform, &Sprite), (With<ActiveGameObject>, Without<Player>)>,
     ) {
-        // Find robots that collide with other robots or garbage
-        let robots_to_kill = q
-            .iter()
-            .filter(|(_, _, _, enm)| enm.is_some())
-            .filter(|(cur_ent, cur_tr, _, _)| {
-                let cur_pos = cur_tr.translation.xy().as_ivec2();
-                let cur_ent = *cur_ent;
-                q.iter().any(|(other_ent, &other_tr, _, _)| {
-                    other_ent != cur_ent && other_tr.translation.xy().as_ivec2() == cur_pos
-                })
-            })
-            .map(|d| d.0)
-            .collect::<Vec<_>>();
-        if robots_to_kill.is_empty() {
-            return;
+        // We need to build entities that are in the same grid cells
+        let mut destroy_me = HashMap::new();
+        for (ent, tr, _) in q {
+            let pos = tr.translation.xy().as_ivec2();
+            let ents = destroy_me.entry(pos).or_insert_with(|| vec![]);
+            ents.push(ent);
         }
 
-        let mut rng = rng();
-        // Now we iterate over all robots again, but this time the iteration is mutable
-        for (ent, _, mut sprite, _) in q.iter_mut() {
-            // We filter robots that are not colliding
-            if !robots_to_kill.iter().any(|x| *x == ent) {
-                continue;
-            }
-
-            // Robots are no longer robots
-            cmds.entity(ent).remove::<(Enemy, EnemyMovementDelay)>();
-            if let Some(atlas) = &mut sprite.texture_atlas {
-                atlas.index = rng.random_range(b'A'..=b'Z') as usize;
-            }
-        }
+        // For now let's just despawn all occupants
+        destroy_me
+            .into_iter()
+            .map(|(_, v)| v)
+            .filter(|v| v.len() > 1)
+            .flatten()
+            .for_each(|entity| {
+                cmds.entity(entity).despawn();
+            });
     }
 
     fn enemies_move(
