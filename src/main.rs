@@ -189,35 +189,30 @@ impl EnemyPlugin {
     fn enemies_collide(
         mut cmds: Commands,
         mut q: Query<
-            (
-                Entity,
-                &Transform,
-                &mut Sprite,
-                Option<&Enemy>,
-                Option<&Bullet>,
-            ),
+            (Entity, &Transform, Option<&Enemy>, Option<&Bullet>),
             (With<ActiveGameObject>, Without<Player>),
         >,
+        mut q_sp: Query<&mut Sprite>,
     ) {
         enum Occupant {
-            Bullet,
-            Enemy,
+            Bullet(Entity),
+            Enemy(Entity),
             Garbage,
         }
 
         // We need to build entities that are in the same grid cells
         let mut destroy_me = HashMap::new();
-        for (ent, tr, _, enm, blt) in q.iter_mut() {
+        for (ent, tr, enm, blt) in q.iter_mut() {
             let pos = tr.translation.xy().as_ivec2();
             let ents = destroy_me.entry(pos).or_insert_with(|| vec![]);
 
             let occupant = match (enm, blt) {
                 (None, None) => Occupant::Garbage,
-                (None, Some(_)) => Occupant::Bullet,
-                (Some(_), _) => Occupant::Enemy,
+                (None, Some(_)) => Occupant::Bullet(ent),
+                (Some(_), _) => Occupant::Enemy(ent),
             };
 
-            ents.push((occupant, ent));
+            ents.push(occupant);
         }
         let mut rng = rng();
 
@@ -227,12 +222,12 @@ impl EnemyPlugin {
             .map(|(_, v)| v)
             .filter(|v| v.len() > 1)
             .flatten()
-            .for_each(|(occupant, ent)| match occupant {
-                Occupant::Bullet => {
+            .for_each(|occupant| match occupant {
+                Occupant::Bullet(ent) => {
                     cmds.entity(ent).despawn();
                 }
-                Occupant::Enemy => {
-                    let (_, _, mut sp, _, _) = q.get_mut(ent).unwrap();
+                Occupant::Enemy(ent) => {
+                    let mut sp = q_sp.get_mut(ent).unwrap();
                     if let Some(atlas) = &mut sp.texture_atlas {
                         atlas.index = rng.random_range(b'A'..=b'Z') as usize;
                     }
