@@ -496,8 +496,28 @@ fn setup_grid(mut commands: Commands, font: Res<FontResource>) {
                 &bg_line,
                 Vec3::Y * (y as f32) + Vec3::Z * Z_GROUND,
                 &font,
+                0.3,
             )
         })
+        .collect::<Vec<_>>();
+
+    let grid = (0..WORLD_SIZE.y)
+        .map(|y| {
+            (0..WORLD_SIZE.x)
+                .map(|x| {
+                    commands
+                        .spawn((
+                            Transform::from_xyz(x as f32, y as f32, Z_GROUND - 0.5),
+                            Sprite {
+                                color: generate_color(x, y),
+                                ..default()
+                            },
+                        ))
+                        .id()
+                })
+                .collect::<Vec<_>>()
+        })
+        .flatten()
         .collect::<Vec<_>>();
 
     commands
@@ -506,7 +526,20 @@ fn setup_grid(mut commands: Commands, font: Res<FontResource>) {
             Transform::default(),
             Name::new("GameMap"),
         ))
-        .add_children(&lines);
+        .add_children(&lines)
+        .add_children(&grid);
+}
+
+fn generate_color(x: u32, y: u32) -> Color {
+    // voronoise
+    let p = Vec2::new(x as f32, y as f32);
+    let x = p.dot(Vec2::new(127.1, 311.7));
+    let y = p.dot(Vec2::new(269.5, 183.3));
+    let z = p.dot(Vec2::new(419.2, 371.9));
+    let rgb = (Vec3::new(x.sin(), y.sin(), z.sin()) * 43758.5453).fract();
+    let rgb = rgb.abs() * 0.5;
+
+    Color::srgb(rgb.x, rgb.y, rgb.z)
 }
 
 //
@@ -560,11 +593,13 @@ fn spawn_bytes_line(
     line: &[u8],
     pos: Vec3,
     font: &FontResource,
+    alpha: f32,
 ) -> Entity {
-    let letters = line
-        .iter()
-        .enumerate()
-        .map(|(i, &ch)| font.make_char_template(Vec3::X * (i as f32) * 0.5, ch));
+    let letters = line.iter().enumerate().map(|(i, &ch)| {
+        let (tr, mut sp) = font.make_char_template(Vec3::X * (i as f32) * 0.5, ch);
+        sp.color = Color::srgba(1.0, 1.0, 1.0, alpha);
+        (tr, sp)
+    });
 
     let name = format!("TxtLine: {}", line.escape_ascii());
 
