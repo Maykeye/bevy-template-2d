@@ -487,6 +487,7 @@ fn update_camera_scale(
 // MAP
 //
 fn setup_grid(mut commands: Commands) {
+    let z_background = Z_GROUND - 0.5;
     commands
         .spawn((
             Visibility::default(),
@@ -494,15 +495,15 @@ fn setup_grid(mut commands: Commands) {
             Name::new("GameMap"),
         ))
         .with_children(|c| {
-            for x in 0..WORLD_SIZE.x {
-                for y in 0..WORLD_SIZE.y {
+            for y in 0..WORLD_SIZE.y {
+                for x in 0..WORLD_SIZE.x {
                     c.spawn((
                         Sprite {
                             color: generate_color(x, y),
                             custom_size: Some(Vec2::ONE),
                             ..default()
                         },
-                        Transform::from_xyz(x as f32, y as f32, Z_GROUND),
+                        Transform::from_xyz(x as f32, y as f32, z_background),
                     ));
                 }
             }
