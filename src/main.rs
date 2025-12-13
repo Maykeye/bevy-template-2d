@@ -193,12 +193,14 @@ impl Plugin for EnemyPlugin {
 impl EnemyPlugin {
     fn enemies_collide(
         mut cmds: Commands,
-        mut q: Query<(Entity, &Transform, &mut ActiveGameObject), Without<Player>>,
-        mut q_sp: Query<&mut Sprite>,
+        mut param_set: ParamSet<(
+            Query<(Entity, &Transform, &ActiveGameObject), Without<Player>>,
+            Query<(&mut Sprite, &mut ActiveGameObject)>,
+        )>,
     ) {
         // We need to build entities that are in the same grid cells
         let mut destroy_me = HashMap::new();
-        for (ent, tr, obj) in q.iter_mut() {
+        for (ent, tr, obj) in param_set.p0().iter_mut() {
             let pos = tr.translation.xy().as_ivec2();
             let ents = destroy_me.entry(pos).or_insert_with(|| vec![]);
 
@@ -217,14 +219,13 @@ impl EnemyPlugin {
                     cmds.entity(ent).despawn();
                 }
                 ActiveGameObject::Enemy => {
-                    if let Ok(mut sp) = q_sp.get_mut(ent) {
+                    if let Ok((mut sp, mut obj)) = param_set.p1().get_mut(ent) {
                         if let Some(atlas) = &mut sp.texture_atlas {
                             atlas.index = rng.random_range(b'A'..=b'Z') as usize;
                         }
+                        *obj = ActiveGameObject::Garbage;
                     }
 
-                    let (_, _, mut obj) = q.get_mut(ent).unwrap();
-                    *obj = ActiveGameObject::Garbage;
                     cmds.entity(ent).remove::<(Enemy, EnemyMovementDelay)>();
                 }
                 ActiveGameObject::Garbage => { /*NOP*/ }
