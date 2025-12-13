@@ -186,15 +186,19 @@ impl Plugin for EnemyPlugin {
 impl EnemyPlugin {
     fn enemies_collide(
         mut cmds: Commands,
-        mut q: Query<(Entity, &mut Transform, &mut Sprite), (With<Enemy>, Without<Player>)>,
+        mut q: Query<
+            (Entity, &mut Transform, &mut Sprite, Option<&Enemy>),
+            (With<Creature>, Without<Player>),
+        >,
     ) {
-        // Find robots that collide with other robots
+        // Find robots that collide with other robots or garbage
         let robots_to_kill = q
             .iter()
-            .filter(|(cur_ent, cur_tr, _)| {
+            .filter(|(_, _, _, enm)| enm.is_some())
+            .filter(|(cur_ent, cur_tr, _, _)| {
                 let cur_pos = cur_tr.translation.xy().as_ivec2();
                 let cur_ent = *cur_ent;
-                q.iter().any(|(other_ent, &other_tr, _)| {
+                q.iter().any(|(other_ent, &other_tr, _, _)| {
                     other_ent != cur_ent && other_tr.translation.xy().as_ivec2() == cur_pos
                 })
             })
@@ -206,7 +210,7 @@ impl EnemyPlugin {
 
         let mut rng = rng();
         // Now we iterate over all robots again, but this time the iteration is mutable
-        for (ent, _, mut sprite) in q.iter_mut() {
+        for (ent, _, mut sprite, _) in q.iter_mut() {
             // We filter robots that are not colliding
             if !robots_to_kill.iter().any(|x| *x == ent) {
                 continue;
@@ -606,7 +610,7 @@ impl FontResource {
                 index: ch as usize,
             },
         );
-        sprite.custom_size = Some(Vec2::new(1.0, 1.0));
+        sprite.custom_size = Some(Vec2::ONE);
 
         (Transform::from_translation(pos), sprite)
     }
@@ -641,7 +645,7 @@ fn spawn_bytes_line(
     alpha: f32,
 ) -> Entity {
     let letters = line.iter().enumerate().map(|(i, &ch)| {
-        let (tr, mut sp) = font.make_char_template(Vec3::X * (i as f32) * 0.5, ch);
+        let (tr, mut sp) = font.make_char_template(Vec3::X * (i as f32), ch);
         sp.color = Color::srgba(1.0, 1.0, 1.0, alpha);
         (tr, sp)
     });
