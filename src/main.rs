@@ -1,269 +1,37 @@
-use bevy::input::ButtonInput;
-use bevy::prelude::*;
-use bevy::{camera::ScalingMode, window::WindowResized};
-use core::f32;
 use std::time::Duration;
-mod inspector_plugin;
-use inspector_plugin::InspectorPlugin;
-use rand::{Rng, rng};
 
-const TILE_SIZE_PIXELS: f32 = 32.0;
-const TILE_SCALE: Vec3 = Vec3::new(1.0 / TILE_SIZE_PIXELS, 1.0 / TILE_SIZE_PIXELS, 1.0);
+use bevy::camera::ScalingMode;
+use bevy::prelude::*;
+mod inspector_plugin;
+use bevy::window::WindowResized;
+use inspector_plugin::InspectorPlugin;
+
 const WORLD_SIZE: UVec2 = UVec2::new(32, 32);
-const PIXELS_PER_UNIT: f32 = 32.0;
-const Z_GROUND: f32 = 0.0;
-const Z_CREATURES: f32 = 1.0;
-const Z_TEXT: f32 = 10.0;
 const PLR_MOVE_PER_SEC: f32 = 5.0;
-const BLT_SPEED_PER_SEC: f32 = 10.0;
-const ENM_SPAWN_PER_SEC_START: f32 = 2.0;
-const ENM_MOVE_PER_SEC: f32 = 5.05;
+const Z_CREATURES: f32 = 1.0;
+
+/// Bevy extensions
+trait ToUnit {
+    fn to_unit(self) -> Self;
+}
+
+impl ToUnit for Sprite {
+    fn to_unit(mut self) -> Self {
+        self.custom_size = Some(Vec2::new(1.0, 1.0));
+        self
+    }
+}
 
 ///
 /// Example of common systems plugin
 ///
-// Common components and systems
+// Common components and systems and tools
 #[derive(Component, Default)]
 #[require(Visibility, Transform)]
 struct Creature;
 
 #[derive(Component, Default)]
 struct GridDirection(Vec3);
-
-#[derive(Component)]
-struct DespawnIn(Timer);
-struct CommonUtilsPlugin;
-impl Plugin for CommonUtilsPlugin {
-    fn build(&self, app: &mut App) {
-        app.add_systems(PostUpdate, Self::despawn_scheduled_entities);
-    }
-}
-impl CommonUtilsPlugin {
-    fn despawn_scheduled_entities(
-        mut commands: Commands,
-        q: Query<(Entity, &mut DespawnIn)>,
-        time: Res<Time<Virtual>>,
-    ) {
-        for (e, mut despawn_in) in q {
-            despawn_in.0.tick(time.delta());
-            if despawn_in.0.just_finished() {
-                commands.entity(e).despawn();
-            }
-        }
-    }
-}
-
-//
-// Example of bullet plugin
-//
-#[derive(Component)]
-#[require(Transform, Visibility)]
-struct Bullet;
-
-#[derive(Component)]
-struct BulletMove {
-    direction: Vec3,
-    timer: Timer,
-}
-struct BulletPlugin;
-impl Plugin for BulletPlugin {
-    fn build(&self, app: &mut App) {
-        app.add_systems(PreUpdate, Self::move_bullet)
-            .add_observer(Self::spawn_bullet);
-    }
-}
-
-#[derive(Event)]
-pub struct SpawnBulletEvent {
-    pub position: Vec3,
-    pub direction: Vec3,
-    pub sprite_index: u8,
-    pub sprite_color: Color,
-    pub sprite_translation: Vec3,
-    pub sprite_rotation: f32,
-    pub move_delay: Duration,
-    pub lifetime: Duration,
-}
-
-impl SpawnBulletEvent {
-    pub fn new(position: Vec3, direction: Vec3, bullet_sprite: u8) -> Self {
-        Self {
-            position,
-            direction,
-            sprite_index: bullet_sprite,
-            sprite_color: Color::default(),
-            sprite_translation: Vec3::ZERO,
-            sprite_rotation: 0.0,
-            move_delay: Duration::from_secs_f32(1.0 / BLT_SPEED_PER_SEC),
-            lifetime: Duration::from_secs_f32(1.0),
-        }
-    }
-}
-
-impl BulletPlugin {
-    //
-    // Event that is triggered from other systems to spawn bullet
-    //
-    fn spawn_bullet(ev: On<SpawnBulletEvent>, mut cmds: Commands, font: Res<FontResource>) {
-        // Ensure direction is normal
-        let direction = if ev.direction == Vec3::ZERO {
-            Vec3::X
-        } else {
-            ev.direction
-        };
-
-        // Calculate first frame position (it always adds direction)
-        let spawn_pos = ev.position + direction;
-
-        let angle = (-direction).xy().to_angle();
-
-        let (mut sprite, mut sprite_tr) = font.make_char_template(ev.sprite_index);
-        sprite.color = ev.sprite_color;
-        sprite_tr.translation = ev.sprite_translation;
-        sprite_tr.rotation = Quat::from_rotation_z(ev.sprite_rotation);
-
-        let _bullet = cmds
-            .spawn((
-                Bullet,
-                DespawnIn(Timer::new(ev.lifetime, TimerMode::Once)),
-                BulletMove {
-                    direction,
-                    timer: Timer::new(ev.move_delay, TimerMode::Repeating),
-                },
-                Transform::from_translation(spawn_pos).with_rotation(Quat::from_rotation_z(angle)),
-            ))
-            .with_child((sprite, sprite_tr));
-    }
-
-    fn move_bullet(q: Query<(&mut Transform, &mut BulletMove)>, vtime: Res<Time<Virtual>>) {
-        for (mut tr, mut mov) in q {
-            mov.timer.tick(vtime.delta());
-            if mov.timer.just_finished() {
-                tr.translation += mov.direction;
-            }
-        }
-    }
-}
-
-//
-// Example of enemy plugin
-//
-
-#[derive(Component)]
-struct EnemySpawner(Timer);
-
-struct EnemyPlugin;
-impl Plugin for EnemyPlugin {
-    fn build(&self, app: &mut App) {
-        app.add_systems(PostStartup, Self::spawner_setup)
-            .add_systems(
-                PreUpdate,
-                (
-                    Self::enemies_spawn,
-                    Self::enemies_time_tick,
-                    Self::enemies_move,
-                )
-                    .chain(),
-            );
-    }
-}
-
-#[derive(Component)]
-#[require(Creature)]
-struct Enemy;
-#[derive(Component)]
-struct EnemyMovementDelay(Timer);
-
-impl EnemyPlugin {
-    fn enemies_move(
-        q: Query<(&mut Transform, &EnemyMovementDelay), Without<Player>>,
-        p: Query<&Transform, With<Player>>,
-    ) {
-        let Ok(player_pos) = p.single() else { return };
-        let player_pos = player_pos.translation;
-
-        for (mut tr, delay) in q {
-            if !delay.0.just_finished() {
-                continue;
-            }
-            let delta = player_pos - tr.translation;
-            if delta == Vec3::ZERO {
-                // TODO: game over
-                continue;
-            }
-
-            let delta = delta.signum();
-            tr.translation += delta;
-        }
-    }
-
-    fn enemies_time_tick(q: Query<&mut EnemyMovementDelay>, time: Res<Time<Virtual>>) {
-        for mut enm_move in q {
-            enm_move.0.tick(time.delta());
-        }
-    }
-
-    fn spawner_setup(mut cmds: Commands) {
-        cmds.spawn((
-            Name::new("Spawner"),
-            EnemySpawner(Timer::new(
-                Duration::from_secs_f32(ENM_SPAWN_PER_SEC_START),
-                TimerMode::Repeating,
-            )),
-        ));
-    }
-
-    fn enemies_spawn(
-        mut cmds: Commands,
-        mut q_spawner: Query<&mut EnemySpawner>,
-        q_creatures: Query<&Transform, (With<Creature>, Without<EnemySpawner>)>,
-        time: Res<Time<Virtual>>,
-        font: Res<FontResource>,
-    ) {
-        let Ok(mut spawner) = q_spawner.single_mut() else {
-            return;
-        };
-        spawner.0.tick(time.delta());
-        if !spawner.0.just_finished() {
-            return;
-        }
-
-        let mut rng = rng();
-        let xy = IVec2::new(
-            rng.random_range(0..WORLD_SIZE.x) as i32,
-            rng.random_range(0..WORLD_SIZE.y) as i32,
-        );
-
-        if q_creatures
-            .iter()
-            .any(|other| other.translation.xy().as_ivec2() == xy)
-        {
-            return;
-        }
-
-        let sprite_idx = rng.random_range(1..=2);
-        let tr = Transform::from_xyz(xy.x as f32, xy.y as f32, Z_TEXT);
-
-        let (mut sprite, sprite_tr) = font.make_char_template(sprite_idx);
-
-        sprite.color = Color::srgb(
-            rng.random_range(0.6..1.0),
-            rng.random_range(0.6..1.0),
-            rng.random_range(0.6..1.0),
-        );
-
-        cmds.spawn((
-            Enemy,
-            tr,
-            Name::new("Enemy"),
-            EnemyMovementDelay(Timer::from_seconds(
-                1.0 / ENM_SPAWN_PER_SEC_START,
-                TimerMode::Repeating,
-            )),
-        ))
-        .with_child((sprite, sprite_tr));
-    }
-}
 
 //
 // Example of player plugin
@@ -329,6 +97,7 @@ impl PlayerPlugin {
             TimerMode::Once,
         );
         timer.finish();
+
         commands.spawn((
             Name::new("Player"),
             Player,
@@ -340,8 +109,9 @@ impl PlayerPlugin {
                     layout: player_sheet.layout.clone(),
                     index: 0,
                 },
-            ),
-            Transform::from_xyz(0.0, 0.0, Z_CREATURES).with_scale(TILE_SCALE),
+            )
+            .to_unit(),
+            Transform::from_xyz(0.0, 0.0, Z_CREATURES),
         ));
     }
 
@@ -415,11 +185,13 @@ impl PlayerPlugin {
             return;
         };
 
+        /*
         cmds.trigger(SpawnBulletEvent {
             sprite_color: Color::srgba(1.0, 0.0, 0.1, 0.9),
             sprite_rotation: f32::consts::FRAC_PI_2,
             ..SpawnBulletEvent::new(p_transform.translation, p_direction.0, b'W')
         });
+        */
     }
 }
 
@@ -429,23 +201,13 @@ impl PlayerPlugin {
 fn main() {
     App::new()
         .add_plugins(
-            DefaultPlugins
-                .set(WindowPlugin {
-                    primary_window: Some(Window {
-                        resolution: (800, 600).into(),
-                        title: "Title".into(),
-                        ..default()
-                    }),
-                    ..default()
-                })
-                .set(ImagePlugin::default_nearest()), // Pixel-art friendly
+            DefaultPlugins.set(ImagePlugin::default_nearest()), // Pixel-art friendly
         )
-        .add_plugins((CommonUtilsPlugin, PlayerPlugin, EnemyPlugin, BulletPlugin))
+        .add_plugins(PlayerPlugin)
         .add_systems(PreStartup, (load_font,))
-        .add_systems(Startup, (setup_grid, setup_camera, setup_hello_world))
+        .add_systems(Startup, (setup_grid, setup_camera))
         .add_systems(Update, update_camera_scale)
         .init_resource::<FontResource>()
-        .init_resource::<PlayerSpriteSheetResource>()
         .add_plugins(InspectorPlugin)
         .run();
 }
@@ -459,7 +221,6 @@ fn setup_camera(mut commands: Commands) {
         Camera2d,
         Msaa::Off,
         Projection::Orthographic(OrthographicProjection::default_2d()),
-        Transform::from_xyz(WORLD_SIZE.x as f32 / 2.0, WORLD_SIZE.y as f32 / 2.0, 0.0),
     ));
 }
 fn update_camera_scale(
@@ -470,6 +231,7 @@ fn update_camera_scale(
     let Ok(window) = windows.single() else { return };
 
     const WORLD_HEIGHT: f32 = WORLD_SIZE.y as f32;
+    const PIXELS_PER_UNIT: f32 = 32.0;
     let target_scale = window.height() / (WORLD_HEIGHT * PIXELS_PER_UNIT);
 
     let integer_scale = target_scale.floor().max(1.0);
@@ -482,53 +244,29 @@ fn update_camera_scale(
         }
     }
 }
-
 //
 // MAP
 //
-fn setup_grid(mut commands: Commands) {
-    let z_background = Z_GROUND - 0.5;
+fn setup_grid(mut commands: Commands, font: Res<FontResource>) {
+    const BG_CHAR: u8 = 0xb1; // Background character; `░`; we expect the whole grid be filled
+    let bg_line = [BG_CHAR; WORLD_SIZE.x as usize];
+
+    let lines = (0..WORLD_SIZE.y)
+        .map(|y| spawn_bytes_line(&mut commands, &bg_line, Vec3::Y * (y as f32), &font))
+        .collect::<Vec<_>>();
+
     commands
         .spawn((
             Visibility::default(),
             Transform::default(),
             Name::new("GameMap"),
         ))
-        .with_children(|c| {
-            for y in 0..WORLD_SIZE.y {
-                for x in 0..WORLD_SIZE.x {
-                    c.spawn((
-                        Sprite {
-                            color: generate_color(x, y),
-                            custom_size: Some(Vec2::ONE),
-                            ..default()
-                        },
-                        Transform::from_xyz(x as f32, y as f32, z_background),
-                    ));
-                }
-            }
-        });
-}
-
-fn generate_color(x: u32, y: u32) -> Color {
-    // voronoise
-    let p = Vec2::new(x as f32, y as f32);
-    let x = p.dot(Vec2::new(127.1, 311.7));
-    let y = p.dot(Vec2::new(269.5, 183.3));
-    let z = p.dot(Vec2::new(419.2, 371.9));
-    let rgb = (Vec3::new(x.sin(), y.sin(), z.sin()) * 43758.5453).fract();
-    let rgb = rgb.abs() * 0.5;
-
-    Color::srgb(rgb.x, rgb.y, rgb.z)
+        .add_children(&lines);
 }
 
 //
 // FONT RENDERING
 //
-
-#[derive(Component)]
-#[require(Transform, Visibility)]
-struct BitmapFontText;
 
 #[derive(Resource, Default, Clone)]
 struct FontResource {
@@ -537,17 +275,17 @@ struct FontResource {
 }
 
 impl FontResource {
-    fn make_char_template(&self, ch: u8) -> (Sprite, Transform) {
-        (
-            Sprite::from_atlas_image(
-                self.image.clone(),
-                TextureAtlas {
-                    layout: self.layout.clone(),
-                    index: ch as usize,
-                },
-            ),
-            Transform::from_scale(TILE_SCALE),
-        )
+    fn make_char_template(&self, pos: Vec3, ch: u8) -> (Transform, Sprite) {
+        let mut sprite = Sprite::from_atlas_image(
+            self.image.clone(),
+            TextureAtlas {
+                layout: self.layout.clone(),
+                index: ch as usize,
+            },
+        );
+        sprite.custom_size = Some(Vec2::new(1.0, 1.0));
+
+        (Transform::from_translation(pos), sprite)
     }
 }
 
@@ -566,43 +304,35 @@ fn load_font(
 
 /// Spawn bytes line
 /// `commands`: ECS commands
-/// `font`: Resource for the font, expected the system have used Res<FontResource>
 /// `line`: List of bytes to render on a single line(y=0)
-/// `width`: Width of each character in world tiles
-///
-/// `width`=1.0 will place one character to per one tile,
-/// `width`=0.5 for "normal" ratio of the font, as it was 8x16)
+/// `pos`: Position of entity that contains all letters(n-th child is at (n,0,0))
+/// `font`: Resource for the font, expected the system have used Res<FontResource>
 ///
 /// Function will create an entity at (0, 0, 0),
-/// First letter is placed at (0,0,0).
 /// Letters are aligned per center.
 fn spawn_bytes_line(
     commands: &mut Commands,
-    font: &FontResource,
     line: &[u8],
-    width: f32,
+    pos: Vec3,
+    font: &FontResource,
 ) -> Entity {
-    let letters = line.iter().enumerate().map(|(i, &ch)| {
-        let (sprite, mut tr) = font.make_char_template(ch);
-        tr.translation.x = i as f32 * width;
-        (sprite, tr)
-    });
+    let letters = line
+        .iter()
+        .enumerate()
+        .map(|(i, &ch)| font.make_char_template(Vec3::X * (i as f32) * 0.5, ch));
 
     let name = format!("TxtLine: {}", line.escape_ascii());
 
     commands
-        .spawn((BitmapFontText, Name::new(name)))
+        .spawn((
+            Name::new(name),
+            Transform::from_translation(pos),
+            Visibility::default(),
+        ))
         .with_children(|parent| {
             for letter in letters {
                 parent.spawn(letter);
             }
         })
         .id()
-}
-
-fn setup_hello_world(mut commands: Commands, font: Res<FontResource>) {
-    let entity = spawn_bytes_line(&mut commands, &font, b"Hello", 0.5);
-    commands
-        .entity(entity)
-        .insert(Transform::from_xyz(0.0, 2.0, Z_TEXT));
 }
