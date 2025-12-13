@@ -25,9 +25,13 @@ const ENM_MOVE_PER_SEC: f32 = 1.50;
 #[derive(Component, Default)]
 #[require(Visibility, Transform)]
 struct Creature;
-#[derive(Component, Default)]
+#[derive(Component, Clone, Copy)]
 #[require(Visibility, Transform)]
-struct ActiveGameObject;
+enum ActiveGameObject {
+    Garbage,
+    Bullet,
+    Enemy,
+}
 
 #[derive(Component, Default)]
 struct GridDirection(Vec3);
@@ -70,7 +74,7 @@ impl SpriteExt for Sprite {
 // Example of bullet plugin
 //
 #[derive(Component)]
-#[require(Transform, Visibility, ActiveGameObject)]
+#[require(Transform, Visibility)]
 struct Bullet;
 
 #[derive(Component)]
@@ -136,6 +140,7 @@ impl BulletPlugin {
         let _bullet = cmds.spawn((
             Name::new("bullet"),
             Bullet,
+            ActiveGameObject::Bullet,
             DespawnIn(Timer::new(ev.lifetime, TimerMode::Once)),
             BulletMove {
                 direction,
@@ -163,7 +168,7 @@ impl BulletPlugin {
 #[derive(Component)]
 struct EnemySpawner(Timer);
 #[derive(Component)]
-#[require(Creature, ActiveGameObject)]
+#[require(Creature)]
 struct Enemy;
 #[derive(Component)]
 struct EnemyMovementDelay(Timer);
@@ -188,31 +193,16 @@ impl Plugin for EnemyPlugin {
 impl EnemyPlugin {
     fn enemies_collide(
         mut cmds: Commands,
-        mut q: Query<
-            (Entity, &Transform, Option<&Enemy>, Option<&Bullet>),
-            (With<ActiveGameObject>, Without<Player>),
-        >,
+        mut q: Query<(Entity, &Transform, &mut ActiveGameObject), Without<Player>>,
         mut q_sp: Query<&mut Sprite>,
     ) {
-        enum Occupant {
-            Bullet(Entity),
-            Enemy(Entity),
-            Garbage,
-        }
-
         // We need to build entities that are in the same grid cells
         let mut destroy_me = HashMap::new();
-        for (ent, tr, enm, blt) in q.iter_mut() {
+        for (ent, tr, obj) in q.iter_mut() {
             let pos = tr.translation.xy().as_ivec2();
             let ents = destroy_me.entry(pos).or_insert_with(|| vec![]);
 
-            let occupant = match (enm, blt) {
-                (None, None) => Occupant::Garbage,
-                (None, Some(_)) => Occupant::Bullet(ent),
-                (Some(_), _) => Occupant::Enemy(ent),
-            };
-
-            ents.push(occupant);
+            ents.push((ent, *obj));
         }
         let mut rng = rng();
 
@@ -222,18 +212,22 @@ impl EnemyPlugin {
             .map(|(_, v)| v)
             .filter(|v| v.len() > 1)
             .flatten()
-            .for_each(|occupant| match occupant {
-                Occupant::Bullet(ent) => {
+            .for_each(|(ent, obj)| match obj {
+                ActiveGameObject::Bullet => {
                     cmds.entity(ent).despawn();
                 }
-                Occupant::Enemy(ent) => {
-                    let mut sp = q_sp.get_mut(ent).unwrap();
-                    if let Some(atlas) = &mut sp.texture_atlas {
-                        atlas.index = rng.random_range(b'A'..=b'Z') as usize;
+                ActiveGameObject::Enemy => {
+                    if let Ok(mut sp) = q_sp.get_mut(ent) {
+                        if let Some(atlas) = &mut sp.texture_atlas {
+                            atlas.index = rng.random_range(b'A'..=b'Z') as usize;
+                        }
                     }
+
+                    let (_, _, mut obj) = q.get_mut(ent).unwrap();
+                    *obj = ActiveGameObject::Garbage;
                     cmds.entity(ent).remove::<(Enemy, EnemyMovementDelay)>();
                 }
-                Occupant::Garbage => {}
+                ActiveGameObject::Garbage => { /*NOP*/ }
             });
     }
 
@@ -316,6 +310,7 @@ impl EnemyPlugin {
 
         cmds.spawn((
             Enemy,
+            ActiveGameObject::Enemy,
             tr,
             Name::new("Enemy"),
             EnemyMovementDelay(Timer::from_seconds(
