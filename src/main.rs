@@ -195,14 +195,14 @@ impl EnemyPlugin {
             if !delay.0.just_finished() {
                 continue;
             }
-            let delta = player_pos - tr.translation;
-            if delta == Vec3::ZERO {
+            let delta = player_pos.as_ivec3() - tr.translation.as_ivec3();
+            if delta == IVec3::ZERO {
                 // TODO: game over
                 continue;
             }
 
             let delta = delta.signum();
-            tr.translation += delta;
+            tr.translation += delta.as_vec3();
         }
     }
 
