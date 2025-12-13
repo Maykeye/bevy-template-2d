@@ -6,11 +6,14 @@ use bevy::prelude::*;
 mod inspector_plugin;
 use bevy::window::WindowResized;
 use inspector_plugin::InspectorPlugin;
+use rand::{Rng, rng};
 
 const WORLD_SIZE: UVec2 = UVec2::new(32, 32);
 const PLR_MOVE_PER_SEC: f32 = 5.0;
 const Z_CREATURES: f32 = 1.0;
 const BLT_SPEED_PER_SEC: f32 = 10.0;
+const ENM_SPAWN_PER_SEC_START: f32 = 2.0;
+const ENM_MOVE_PER_SEC: f32 = 1.50;
 
 /// Bevy extensions
 trait ToUnit {
@@ -147,6 +150,126 @@ impl BulletPlugin {
                 tr.translation += mov.direction;
             }
         }
+    }
+}
+
+//
+// Example of enemy plugin
+//
+
+#[derive(Component)]
+struct EnemySpawner(Timer);
+
+struct EnemyPlugin;
+impl Plugin for EnemyPlugin {
+    fn build(&self, app: &mut App) {
+        app.add_systems(PostStartup, Self::spawner_setup)
+            .add_systems(
+                PreUpdate,
+                (
+                    Self::enemies_spawn,
+                    Self::enemies_time_tick,
+                    Self::enemies_move,
+                )
+                    .chain(),
+            );
+    }
+}
+
+#[derive(Component)]
+#[require(Creature)]
+struct Enemy;
+#[derive(Component)]
+struct EnemyMovementDelay(Timer);
+
+impl EnemyPlugin {
+    fn enemies_move(
+        q: Query<(&mut Transform, &EnemyMovementDelay), Without<Player>>,
+        p: Query<&Transform, With<Player>>,
+    ) {
+        let Ok(player_pos) = p.single() else { return };
+        let player_pos = player_pos.translation;
+
+        for (mut tr, delay) in q {
+            if !delay.0.just_finished() {
+                continue;
+            }
+            let delta = player_pos - tr.translation;
+            if delta == Vec3::ZERO {
+                // TODO: game over
+                continue;
+            }
+
+            let delta = delta.signum();
+            tr.translation += delta;
+        }
+    }
+
+    fn enemies_time_tick(q: Query<&mut EnemyMovementDelay>, time: Res<Time<Virtual>>) {
+        for mut enm_move in q {
+            enm_move.0.tick(time.delta());
+        }
+    }
+
+    fn spawner_setup(mut cmds: Commands) {
+        cmds.spawn((
+            Name::new("Spawner"),
+            EnemySpawner(Timer::new(
+                Duration::from_secs_f32(ENM_SPAWN_PER_SEC_START),
+                TimerMode::Repeating,
+            )),
+        ));
+    }
+
+    fn enemies_spawn(
+        mut cmds: Commands,
+        mut q_spawner: Query<&mut EnemySpawner>,
+        q_creatures: Query<&Transform, (With<Creature>, Without<EnemySpawner>)>,
+        time: Res<Time<Virtual>>,
+        font: Res<FontResource>,
+    ) {
+        let Ok(mut spawner) = q_spawner.single_mut() else {
+            return;
+        };
+        spawner.0.tick(time.delta());
+        if !spawner.0.just_finished() {
+            return;
+        }
+
+        let mut rng = rng();
+        let xy = IVec2::new(
+            rng.random_range(0..WORLD_SIZE.x) as i32,
+            rng.random_range(0..WORLD_SIZE.y) as i32,
+        );
+
+        if q_creatures
+            .iter()
+            .any(|other| other.translation.xy().as_ivec2() == xy)
+        {
+            return;
+        }
+
+        let sprite_idx = rng.random_range(1..=2);
+        let pos = Vec3::new(xy.x as f32, xy.y as f32, Z_CREATURES);
+
+        let (tr, mut sprite) = font.make_char_template(pos, sprite_idx);
+
+        sprite.color = Color::srgb(
+            rng.random_range(0.6..1.0),
+            rng.random_range(0.6..1.0),
+            rng.random_range(0.6..1.0),
+        );
+
+        cmds.spawn((
+            Enemy,
+            tr,
+            Name::new("Enemy"),
+            EnemyMovementDelay(Timer::from_seconds(
+                1.0 / ENM_MOVE_PER_SEC,
+                TimerMode::Repeating,
+            )),
+            sprite,
+        ));
     }
 }
 
@@ -318,7 +441,7 @@ fn main() {
         .add_plugins(
             DefaultPlugins.set(ImagePlugin::default_nearest()), // Pixel-art friendly
         )
-        .add_plugins((CommonUtilsPlugin, PlayerPlugin, BulletPlugin))
+        .add_plugins((CommonUtilsPlugin, EnemyPlugin, PlayerPlugin, BulletPlugin))
         .add_systems(PreStartup, (load_font,))
         .add_systems(Startup, (setup_grid, setup_camera))
         .add_systems(Update, update_camera_scale)
