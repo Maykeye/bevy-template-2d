@@ -1,31 +1,21 @@
+use bevy::input::ButtonInput;
+use bevy::prelude::*;
+use bevy::{camera::ScalingMode, window::WindowResized};
 use core::f32;
 use std::time::Duration;
 
-use bevy::camera::ScalingMode;
-use bevy::prelude::*;
 mod inspector_plugin;
-use bevy::window::WindowResized;
 use inspector_plugin::InspectorPlugin;
 use rand::{Rng, rng};
 
 const WORLD_SIZE: UVec2 = UVec2::new(32, 32);
-const PLR_MOVE_PER_SEC: f32 = 5.0;
+const PIXELS_PER_UNIT: f32 = 32.0;
+const Z_GROUND: f32 = 0.0;
 const Z_CREATURES: f32 = 1.0;
+const PLR_MOVE_PER_SEC: f32 = 5.0;
 const BLT_SPEED_PER_SEC: f32 = 10.0;
 const ENM_SPAWN_PER_SEC_START: f32 = 2.0;
 const ENM_MOVE_PER_SEC: f32 = 1.50;
-
-/// Bevy extensions
-trait ToUnit {
-    fn to_unit(self) -> Self;
-}
-
-impl ToUnit for Sprite {
-    fn to_unit(mut self) -> Self {
-        self.custom_size = Some(Vec2::new(1.0, 1.0));
-        self
-    }
-}
 
 ///
 /// Example of common systems plugin
@@ -58,6 +48,17 @@ impl CommonUtilsPlugin {
                 commands.entity(e).despawn();
             }
         }
+    }
+}
+
+pub trait SpriteExt {
+    fn to_unit(self) -> Self;
+}
+
+impl SpriteExt for Sprite {
+    fn to_unit(mut self) -> Self {
+        self.custom_size = Some(Vec2::ONE);
+        self
     }
 }
 
@@ -469,7 +470,6 @@ fn update_camera_scale(
     let Ok(window) = windows.single() else { return };
 
     const WORLD_HEIGHT: f32 = WORLD_SIZE.y as f32;
-    const PIXELS_PER_UNIT: f32 = 32.0;
     let target_scale = window.height() / (WORLD_HEIGHT * PIXELS_PER_UNIT);
 
     let integer_scale = target_scale.floor().max(1.0);
@@ -490,7 +490,14 @@ fn setup_grid(mut commands: Commands, font: Res<FontResource>) {
     let bg_line = [BG_CHAR; WORLD_SIZE.x as usize];
 
     let lines = (0..WORLD_SIZE.y)
-        .map(|y| spawn_bytes_line(&mut commands, &bg_line, Vec3::Y * (y as f32), &font))
+        .map(|y| {
+            spawn_bytes_line(
+                &mut commands,
+                &bg_line,
+                Vec3::Y * (y as f32) + Vec3::Z * Z_GROUND,
+                &font,
+            )
+        })
         .collect::<Vec<_>>();
 
     commands
