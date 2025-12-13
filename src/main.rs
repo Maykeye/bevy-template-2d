@@ -188,15 +188,38 @@ impl Plugin for EnemyPlugin {
 impl EnemyPlugin {
     fn enemies_collide(
         mut cmds: Commands,
-        q: Query<(Entity, &Transform, &Sprite), (With<ActiveGameObject>, Without<Player>)>,
+        mut q: Query<
+            (
+                Entity,
+                &Transform,
+                &mut Sprite,
+                Option<&Enemy>,
+                Option<&Bullet>,
+            ),
+            (With<ActiveGameObject>, Without<Player>),
+        >,
     ) {
+        enum Occupant {
+            Bullet,
+            Enemy,
+            Garbage,
+        }
+
         // We need to build entities that are in the same grid cells
         let mut destroy_me = HashMap::new();
-        for (ent, tr, _) in q {
+        for (ent, tr, _, enm, blt) in q.iter_mut() {
             let pos = tr.translation.xy().as_ivec2();
             let ents = destroy_me.entry(pos).or_insert_with(|| vec![]);
-            ents.push(ent);
+
+            let occupant = match (enm, blt) {
+                (None, None) => Occupant::Garbage,
+                (None, Some(_)) => Occupant::Bullet,
+                (Some(_), _) => Occupant::Enemy,
+            };
+
+            ents.push((occupant, ent));
         }
+        let mut rng = rng();
 
         // For now let's just despawn all occupants
         destroy_me
@@ -204,8 +227,18 @@ impl EnemyPlugin {
             .map(|(_, v)| v)
             .filter(|v| v.len() > 1)
             .flatten()
-            .for_each(|entity| {
-                cmds.entity(entity).despawn();
+            .for_each(|(occupant, ent)| match occupant {
+                Occupant::Bullet => {
+                    cmds.entity(ent).despawn();
+                }
+                Occupant::Enemy => {
+                    let (_, _, mut sp, _, _) = q.get_mut(ent).unwrap();
+                    if let Some(atlas) = &mut sp.texture_atlas {
+                        atlas.index = rng.random_range(b'A'..=b'Z') as usize;
+                    }
+                    cmds.entity(ent).remove::<(Enemy, EnemyMovementDelay)>();
+                }
+                Occupant::Garbage => {}
             });
     }
 
