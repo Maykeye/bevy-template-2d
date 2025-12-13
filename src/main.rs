@@ -1,6 +1,6 @@
-use bevy::camera::ScalingMode;
 use bevy::input::ButtonInput;
 use bevy::prelude::*;
+use bevy::{camera::ScalingMode, window::WindowResized};
 use core::f32;
 use std::time::Duration;
 mod inspector_plugin;
@@ -9,15 +9,15 @@ use rand::{Rng, rng};
 
 const TILE_SIZE_PIXELS: f32 = 32.0;
 const TILE_SCALE: Vec3 = Vec3::new(1.0 / TILE_SIZE_PIXELS, 1.0 / TILE_SIZE_PIXELS, 1.0);
-const WORLD_TILE_SIZE: f32 = 1.0;
 const WORLD_SIZE: UVec2 = UVec2::new(32, 32);
-const WORLD_VIEW_SIZE: UVec2 = WORLD_SIZE;
+const PIXELS_PER_UNIT: f32 = 32.0;
 const Z_GROUND: f32 = 0.0;
 const Z_CREATURES: f32 = 1.0;
 const Z_TEXT: f32 = 10.0;
 const PLR_MOVE_PER_SEC: f32 = 5.0;
 const BLT_SPEED_PER_SEC: f32 = 10.0;
 const ENM_SPAWN_PER_SEC_START: f32 = 2.0;
+const ENM_MOVE_PER_SEC: f32 = 5.05;
 
 ///
 /// Example of common systems plugin
@@ -155,17 +155,55 @@ struct EnemySpawner(Timer);
 struct EnemyPlugin;
 impl Plugin for EnemyPlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(PostStartup, Self::setup_spawner)
-            .add_systems(PreUpdate, Self::spawn_enemies);
+        app.add_systems(PostStartup, Self::spawner_setup)
+            .add_systems(
+                PreUpdate,
+                (
+                    Self::enemies_spawn,
+                    Self::enemies_time_tick,
+                    Self::enemies_move,
+                )
+                    .chain(),
+            );
     }
 }
 
 #[derive(Component)]
 #[require(Creature)]
 struct Enemy;
+#[derive(Component)]
+struct EnemyMovementDelay(Timer);
 
 impl EnemyPlugin {
-    fn setup_spawner(mut cmds: Commands) {
+    fn enemies_move(
+        q: Query<(&mut Transform, &EnemyMovementDelay), Without<Player>>,
+        p: Query<&Transform, With<Player>>,
+    ) {
+        let Ok(player_pos) = p.single() else { return };
+        let player_pos = player_pos.translation;
+
+        for (mut tr, delay) in q {
+            if !delay.0.just_finished() {
+                continue;
+            }
+            let delta = player_pos - tr.translation;
+            if delta == Vec3::ZERO {
+                // TODO: game over
+                continue;
+            }
+
+            let delta = delta.signum();
+            tr.translation += delta;
+        }
+    }
+
+    fn enemies_time_tick(q: Query<&mut EnemyMovementDelay>, time: Res<Time<Virtual>>) {
+        for mut enm_move in q {
+            enm_move.0.tick(time.delta());
+        }
+    }
+
+    fn spawner_setup(mut cmds: Commands) {
         cmds.spawn((
             Name::new("Spawner"),
             EnemySpawner(Timer::new(
@@ -175,7 +213,7 @@ impl EnemyPlugin {
         ));
     }
 
-    fn spawn_enemies(
+    fn enemies_spawn(
         mut cmds: Commands,
         mut q_spawner: Query<&mut EnemySpawner>,
         q_creatures: Query<&Transform, (With<Creature>, Without<EnemySpawner>)>,
@@ -214,8 +252,16 @@ impl EnemyPlugin {
             rng.random_range(0.6..1.0),
         );
 
-        cmds.spawn((Enemy, tr, Name::new("Enemy")))
-            .with_child((sprite, sprite_tr));
+        cmds.spawn((
+            Enemy,
+            tr,
+            Name::new("Enemy"),
+            EnemyMovementDelay(Timer::from_seconds(
+                1.0 / ENM_SPAWN_PER_SEC_START,
+                TimerMode::Repeating,
+            )),
+        ))
+        .with_child((sprite, sprite_tr));
     }
 }
 
@@ -397,6 +443,7 @@ fn main() {
         .add_plugins((CommonUtilsPlugin, PlayerPlugin, EnemyPlugin, BulletPlugin))
         .add_systems(PreStartup, (load_font,))
         .add_systems(Startup, (setup_grid, setup_camera, setup_hello_world))
+        .add_systems(Update, update_camera_scale)
         .init_resource::<FontResource>()
         .init_resource::<PlayerSpriteSheetResource>()
         .add_plugins(InspectorPlugin)
@@ -407,21 +454,33 @@ fn main() {
 // CAMERA
 //
 fn setup_camera(mut commands: Commands) {
-    let projection = OrthographicProjection {
-        scaling_mode: ScalingMode::AutoMin {
-            min_width: WORLD_VIEW_SIZE.x as f32,
-            min_height: WORLD_VIEW_SIZE.y as f32,
-        },
-        ..OrthographicProjection::default_2d()
-    };
-    let center_x = (WORLD_VIEW_SIZE.x as f32 - 1.0) / 2.0;
-    let center_y = (WORLD_VIEW_SIZE.y as f32 - 1.0) / 2.0;
     commands.spawn((
         Name::new("Camera"),
         Camera2d,
-        Projection::Orthographic(projection),
-        Transform::from_xyz(center_x, center_y, 0.0),
+        Msaa::Off,
+        Projection::Orthographic(OrthographicProjection::default_2d()),
+        Transform::from_xyz(WORLD_SIZE.x as f32 / 2.0, WORLD_SIZE.y as f32 / 2.0, 0.0),
     ));
+}
+fn update_camera_scale(
+    windows: Query<&Window>,
+    mut projections: Query<&mut Projection, With<Camera2d>>,
+    mut _resize_events: MessageReader<WindowResized>,
+) {
+    let Ok(window) = windows.single() else { return };
+
+    const WORLD_HEIGHT: f32 = WORLD_SIZE.y as f32;
+    let target_scale = window.height() / (WORLD_HEIGHT * PIXELS_PER_UNIT);
+
+    let integer_scale = target_scale.floor().max(1.0);
+
+    for mut projection in &mut projections {
+        if let Projection::Orthographic(ortho) = &mut *projection {
+            ortho.scaling_mode = ScalingMode::WindowSize;
+            let pixels_per_tile = PIXELS_PER_UNIT * integer_scale;
+            ortho.scale = 1.0 / pixels_per_tile;
+        }
+    }
 }
 
 //
@@ -440,7 +499,7 @@ fn setup_grid(mut commands: Commands) {
                     c.spawn((
                         Sprite {
                             color: generate_color(x, y),
-                            custom_size: Some(Vec2::splat(WORLD_TILE_SIZE)),
+                            custom_size: Some(Vec2::ONE),
                             ..default()
                         },
                         Transform::from_xyz(x as f32, y as f32, Z_GROUND),
