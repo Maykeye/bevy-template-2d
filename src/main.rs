@@ -58,6 +58,8 @@ impl CommonUtilsPlugin {
         }
     }
 }
+#[path = "./tests/test_utils.rs"]
+mod test_utils;
 
 pub trait SpriteExt {
     fn to_unit(self) -> Self;
