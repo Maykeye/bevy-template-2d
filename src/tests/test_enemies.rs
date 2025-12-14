@@ -91,3 +91,42 @@ fn test_enemy_moves_towards_player(#[case] dx: f32, #[case] dy: f32) {
         app.update();
     }
 }
+
+#[test]
+fn test_enemy_collide_vert() {
+    // Test that collision occurs
+    //
+    //     ...A
+    //     @..B
+    //
+    // Here A moves diaganoaly
+    // Here B moves horizontally
+    // Which means they'll collide on next step
+
+    let mut app = make_app(0.125);
+    app.update(); // skip startup frame
+    let (px, py, pz) = (10., 10., 1.);
+    let _player = app
+        .world_mut()
+        .spawn((Player, Transform::from_xyz(px, py, pz)))
+        .id();
+
+    let enemy_a = make_enemy(&mut app, Vec3::new(px + 3.0, py + 1.0, pz), 0.25);
+    let enemy_b = make_enemy(&mut app, Vec3::new(px + 3.0, py, pz), 0.25);
+
+    // Wait for movement
+    app.update();
+    app.update();
+
+    // collision check happens on pre update after movement, so at this same frame it should occur
+    let expect_pos = Vec3::new(px + 2., py, pz);
+
+    assert_eq!(get_pos(&app, enemy_a), expect_pos);
+    assert_eq!(get_pos(&app, enemy_b), expect_pos);
+
+    let ago_a = app.world().get::<ActiveGameObject>(enemy_a).unwrap();
+    let ago_b = app.world().get::<ActiveGameObject>(enemy_b).unwrap();
+
+    assert!(matches!(*ago_a, ActiveGameObject::Garbage));
+    assert!(matches!(*ago_b, ActiveGameObject::Garbage));
+}

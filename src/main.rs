@@ -29,10 +29,10 @@ const ENM_MOVE_PER_SEC: f32 = 1.50;
 /// Example of common systems plugin
 ///
 // Common components and systems and tools
-#[derive(Component, Default)]
+#[derive(Component, Default, Debug, Reflect)]
 #[require(Visibility, Transform)]
 struct Creature;
-#[derive(Component, Clone, Copy)]
+#[derive(Component, Clone, Copy, Debug, Reflect)]
 #[require(Visibility, Transform)]
 enum ActiveGameObject {
     Garbage,
