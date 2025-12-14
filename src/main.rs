@@ -183,9 +183,6 @@ impl BulletPlugin {
 #[derive(Component)]
 struct EnemySpawner(Timer);
 #[derive(Component)]
-#[require(Creature)]
-struct Enemy;
-#[derive(Component)]
 struct EnemyMovementDelay(Timer);
 
 struct EnemyPlugin;
@@ -249,7 +246,7 @@ impl EnemyPlugin {
                             *obj = ActiveGameObject::Garbage;
                         }
 
-                        cmds.entity(ent).remove::<(Enemy, EnemyMovementDelay)>();
+                        cmds.entity(ent).remove::<EnemyMovementDelay>();
                     }
                     ActiveGameObject::Garbage => { /*NOP*/ }
                 });
@@ -337,7 +334,6 @@ impl EnemyPlugin {
         );
 
         cmds.spawn((
-            Enemy,
             ActiveGameObject::Enemy,
             tr,
             Name::new("Enemy"),

@@ -2,8 +2,8 @@
 #![allow(dead_code)]
 #![allow(unused_imports)]
 use crate::{
-    ActiveGameObject, CommonUtilsPlugin, DespawnIn, Enemy, EnemyMovementDelay, EnemyPlugin,
-    FontResource, Player,
+    ActiveGameObject, CommonUtilsPlugin, DespawnIn, EnemyMovementDelay, EnemyPlugin, FontResource,
+    Player,
     test_helper::{get_pos, make_default_plugins_for_headless_test},
 };
 use bevy::{
@@ -36,7 +36,6 @@ fn make_app(frame_delay: f32) -> App {
 fn make_enemy(app: &mut App, pos: Vec3, move_timer_secs: f32) -> Entity {
     app.world_mut()
         .spawn((
-            Enemy,
             ActiveGameObject::Enemy,
             Transform::from_translation(pos),
             EnemyMovementDelay(Timer::from_seconds(move_timer_secs, TimerMode::Repeating)),
