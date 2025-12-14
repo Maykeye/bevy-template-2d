@@ -38,12 +38,20 @@ struct GridDirection(Vec3);
 
 #[derive(Component)]
 struct DespawnIn(Timer);
+
+impl DespawnIn {
+    fn from_secs_f32(secs: f32) -> Self {
+        DespawnIn(Timer::from_seconds(secs, TimerMode::Once))
+    }
+}
+
 struct CommonUtilsPlugin;
 impl Plugin for CommonUtilsPlugin {
     fn build(&self, app: &mut App) {
         app.add_systems(PostUpdate, Self::despawn_scheduled_entities);
     }
 }
+
 impl CommonUtilsPlugin {
     fn despawn_scheduled_entities(
         mut commands: Commands,
@@ -143,7 +151,7 @@ impl BulletPlugin {
             Name::new("bullet"),
             Bullet,
             ActiveGameObject::Bullet,
-            DespawnIn(Timer::new(ev.lifetime, TimerMode::Once)),
+            DespawnIn::from_secs_f32(ev.lifetime.as_secs_f32()),
             BulletMove {
                 direction,
                 timer: Timer::new(ev.move_delay, TimerMode::Repeating),
