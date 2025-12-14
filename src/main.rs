@@ -1,7 +1,7 @@
+use bevy::camera::ScalingMode;
 use bevy::input::ButtonInput;
 use bevy::platform::collections::HashMap;
 use bevy::prelude::*;
-use bevy::{camera::ScalingMode, window::WindowResized};
 use core::f32;
 use std::time::Duration;
 
@@ -542,16 +542,11 @@ fn setup_camera(mut commands: Commands) {
 fn update_camera_scale(
     windows: Query<&Window>,
     mut projections: Query<&mut Projection, With<Camera2d>>,
-    resize_events: MessageReader<WindowResized>,
 ) {
-    if resize_events.is_empty() {
-        return;
-    }
     let Ok(window) = windows.single() else { return };
 
     const WORLD_HEIGHT: f32 = WORLD_SIZE.y as f32;
     let target_scale = window.height() / (WORLD_HEIGHT * PIXELS_PER_UNIT);
-
     let integer_scale = target_scale.floor().max(1.0);
 
     for mut projection in &mut projections {
