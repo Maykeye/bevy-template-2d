@@ -9,6 +9,11 @@ mod inspector_plugin;
 use inspector_plugin::InspectorPlugin;
 use rand::{Rng, rng};
 
+#[path = "./tests/test_helper.rs"]
+mod test_helper;
+#[path = "./tests/test_utils.rs"]
+mod test_utils;
+
 const WORLD_SIZE: UVec2 = UVec2::new(32, 32);
 const PIXELS_PER_UNIT: f32 = 32.0;
 const Z_GROUND: f32 = 0.0;
@@ -66,8 +71,6 @@ impl CommonUtilsPlugin {
         }
     }
 }
-#[path = "./tests/test_utils.rs"]
-mod test_utils;
 
 pub trait SpriteExt {
     fn to_unit(self) -> Self;

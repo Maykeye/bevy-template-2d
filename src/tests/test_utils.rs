@@ -12,36 +12,7 @@ use bevy::{
 };
 use std::time::Duration;
 
-use crate::{CommonUtilsPlugin, DespawnIn};
-
-fn make_default_plugins_for_headless_test() -> PluginGroupBuilder {
-    const DISABLE_NOISE_LOGS: bool = true;
-    // #[tests] are run in separate threads which winit doesn't like
-    let mut winit = WinitPlugin::<WakeUp>::default();
-    winit.run_on_any_thread = true;
-    // MinimalPlugins are too small
-    let plugs = DefaultPlugins
-        .set(RenderPlugin {
-            render_creation: WgpuSettings {
-                backends: None,
-                ..default()
-            }
-            .into(),
-            ..default()
-        })
-        .set(winit)
-        .disable::<AudioPlugin>();
-
-    if DISABLE_NOISE_LOGS {
-        plugs.set(LogPlugin {
-            filter: "info,wgpu=error,bevy_render=off,bevy_gizmos=off".into(),
-            level: Level::INFO,
-            ..default()
-        })
-    } else {
-        plugs
-    }
-}
+use crate::{CommonUtilsPlugin, DespawnIn, test_helper::make_default_plugins_for_headless_test};
 
 fn make_app(frame_delay: f32) -> App {
     let mut app = App::new();
