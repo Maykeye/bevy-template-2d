@@ -43,3 +43,7 @@ fn make_default_plugins_for_headless_test_impl(enable_noise: bool) -> PluginGrou
         })
     }
 }
+
+pub fn get_pos(app: &App, ent: Entity) -> Vec3 {
+    app.world().get::<Transform>(ent).unwrap().translation
+}

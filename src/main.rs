@@ -9,6 +9,8 @@ mod inspector_plugin;
 use inspector_plugin::InspectorPlugin;
 use rand::{Rng, rng};
 
+#[path = "./tests/test_enemies.rs"]
+mod test_enemies;
 #[path = "./tests/test_helper.rs"]
 mod test_helper;
 #[path = "./tests/test_utils.rs"]
