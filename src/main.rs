@@ -88,9 +88,6 @@ impl SpriteExt for Sprite {
 //
 // Example of bullet plugin
 //
-#[derive(Component)]
-#[require(Transform, Visibility)]
-struct Bullet;
 
 #[derive(Component)]
 struct BulletMove {
@@ -154,7 +151,6 @@ impl BulletPlugin {
 
         let _bullet = cmds.spawn((
             Name::new("bullet"),
-            Bullet,
             ActiveGameObject::Bullet,
             DespawnIn::from_secs_f32(ev.lifetime.as_secs_f32()),
             BulletMove {
