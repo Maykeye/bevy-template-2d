@@ -534,7 +534,7 @@ fn setup_camera(mut commands: Commands) {
     commands.spawn((
         Name::new("Camera"),
         Camera2d,
-        Msaa::Off,
+        Msaa::Off, // VERY IMPORTANT for 2D
         Projection::Orthographic(OrthographicProjection::default_2d()),
         Transform::from_translation(pos),
     ));
@@ -542,8 +542,11 @@ fn setup_camera(mut commands: Commands) {
 fn update_camera_scale(
     windows: Query<&Window>,
     mut projections: Query<&mut Projection, With<Camera2d>>,
-    mut _resize_events: MessageReader<WindowResized>,
+    resize_events: MessageReader<WindowResized>,
 ) {
+    if resize_events.is_empty() {
+        return;
+    }
     let Ok(window) = windows.single() else { return };
 
     const WORLD_HEIGHT: f32 = WORLD_SIZE.y as f32;

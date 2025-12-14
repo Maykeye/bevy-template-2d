@@ -9,7 +9,8 @@ It consists of following entities:
 
 Garbage occurs when robots die.
 
-Systems:
+Systems (`|` shows dependency in sequential chain):
+
 Preupdate:
     bullet.move_bullet      -- move bullet
     enemy.spawn             -- spawn enemies 
@@ -20,6 +21,8 @@ Preupdate:
 Update:
     player.move             -- move if need
     | player.shoot          -- check if firing bullet
+    camera.scale            -- update camera scale during window resize
+    | camera.move           -- center camera around player
 PostUpdate:
     despawn_scheduled_entities -- 
 
