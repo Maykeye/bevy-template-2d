@@ -520,7 +520,7 @@ fn main() {
         .add_plugins((CommonUtilsPlugin, EnemyPlugin, PlayerPlugin, BulletPlugin))
         .add_systems(PreStartup, (load_font,))
         .add_systems(Startup, (setup_grid, setup_camera))
-        .add_systems(Update, update_camera_scale)
+        .add_systems(Update, (update_camera_scale, update_camera_pos).chain())
         .init_resource::<FontResource>()
         .add_plugins(InspectorPlugin)
         .run();
@@ -559,6 +559,23 @@ fn update_camera_scale(
         }
     }
 }
+
+fn update_camera_pos(
+    mut q_cam: Query<&mut Transform, (With<Camera2d>, Without<Player>)>,
+    q_plr: Query<&Transform, With<Player>>,
+) {
+    let Ok(mut tr_cam) = q_cam.single_mut() else {
+        return;
+    };
+
+    let Ok(tr_plr) = q_plr.single() else {
+        return;
+    };
+
+    tr_cam.translation.x = tr_plr.translation.x;
+    tr_cam.translation.y = tr_plr.translation.y;
+}
+
 //
 // MAP
 //
