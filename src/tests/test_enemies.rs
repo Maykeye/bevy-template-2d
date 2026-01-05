@@ -4,7 +4,7 @@
 use crate::{
     ActiveGameObject, CommonUtilsPlugin, DespawnIn, EnemyMovementDelay, EnemyPlugin, FontResource,
     Player,
-    test_helper::{get_pos, make_default_plugins_for_headless_test},
+    test_helper::{get_pos, make_default_plugins_for_headless_test, ready_app},
 };
 use bevy::{
     app::PluginGroupBuilder,
@@ -30,6 +30,7 @@ fn make_app(frame_delay: f32) -> App {
     .insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_secs_f32(
         frame_delay,
     )));
+    ready_app(&mut app);
     app
 }
 

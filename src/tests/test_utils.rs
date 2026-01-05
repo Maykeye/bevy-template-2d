@@ -12,7 +12,10 @@ use bevy::{
 };
 use std::time::Duration;
 
-use crate::{CommonUtilsPlugin, DespawnIn, test_helper::make_default_plugins_for_headless_test};
+use crate::{
+    CommonUtilsPlugin, DespawnIn,
+    test_helper::{make_default_plugins_for_headless_test, ready_app},
+};
 
 fn make_app(frame_delay: f32) -> App {
     let mut app = App::new();
@@ -20,6 +23,7 @@ fn make_app(frame_delay: f32) -> App {
         .insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_secs_f32(
             frame_delay,
         )));
+    ready_app(&mut app);
     app
 }
 
